@@ -1,0 +1,75 @@
+[project]
+name = "lunar-webui"
+version = "0.1.0"
+description = "Lunar WebUI - a non-Gradio image diffusion WebUI"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.12,<3.13"
+
+dependencies = [
+    "torch>=2.8",
+    "torchvision",
+    "torchaudio",
+    "fastapi>=0.163.2",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.14.2",
+    "pyyaml>=6.0",
+    "safetensors>=0.4",
+    "numpy>=1.26",
+    "pillow>=13.0",
+    "psutil>=5.9",
+    "nvidia-ml-py>=12.555",
+    # --- required by the vendored ComfyUI core (vendor/comfyui) ------------
+    # Keep in step with vendor/VENDOR.md; every one of these is imported by
+    # code we actually execute on the SDXL path.
+    "torchsde>=0.2.6",
+    "einops>=0.7",
+    "transformers>=4.50.3",
+    "tokenizers>=0.13.3",
+    "sentencepiece>=0.2",
+    "scipy>=1.11",
+    "tqdm>=4.66",
+    "comfy-aimdo==0.5.5",
+    "comfy-kitchen==0.2.35",
+    # spandrel loads the ESRGAN-family upscalers in models/upscale
+    "spandrel>=0.3",
+    # --- required by the vendored tagger model code (lunar/tagger/vendor) ---
+    # timm.layers is imported by the PixAI tagger's network definition, the
+    # JTP-3 tagger decodes images through pyvips (the [binary] extra ships
+    # libvips), and JoyCaption's transformers loading path uses accelerate.
+    "timm>=1.0",
+    "pyvips[binary]>=3.0",
+    "accelerate>=1.0",
+    # --- required by the trainer's web app (trainer/app), which the server
+    # mounts at /train. Training itself runs in trainer/venv, not here.
+    "tomli-w>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.2",
+    "httpx>=0.27",
+]
+
+# --------------------------------------------------------------------------
+# uv configuration
+# --------------------------------------------------------------------------
+# The project itself is NOT installed as a distribution; `lunar` is imported
+# from the project root (cwd), which keeps the venv free of build backends.
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }
+torchaudio = { index = "pytorch-cu130" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"

@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LunarTrain</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top" id="topbar">
+  <div class="top-left">
+    <span class="brand">LunarTrain</span>
+    <div class="switch" id="familySwitch" role="group" aria-label="Model family"></div>
+    <div class="switch" id="kindSwitch" role="group" aria-label="Training type"></div>
+  </div>
+
+  <div class="top-right">
+    <div class="finder">
+      <input id="search" type="search" placeholder="Find an option" autocomplete="off"
+             aria-label="Find an option" aria-expanded="false" aria-controls="searchResults">
+      <div class="finder-hits" id="searchResults" hidden></div>
+    </div>
+
+    <div class="presetbox">
+      <select id="presetSelect" aria-label="Preset">
+        <option value="">Preset</option>
+      </select>
+      <button type="button" class="tbtn" id="presetSave">Save</button>
+      <button type="button" class="tbtn" id="presetDelete" disabled>Delete</button>
+      <div class="pop" id="presetPop" hidden>
+        <label for="presetName">Save the current form as</label>
+        <input id="presetName" type="text" placeholder="my-preset" autocomplete="off">
+        <div class="pop-row">
+          <button type="button" class="tbtn tbtn-go" id="presetConfirm">Save preset</button>
+          <button type="button" class="tbtn" id="presetCancel">Cancel</button>
+        </div>
+        <p class="pop-note" id="presetNote"></p>
+      </div>
+    </div>
+
+    <button type="button" class="tbtn" id="configImport">Import run</button>
+    <button type="button" class="tbtn" id="configExport">Export run</button>
+    <button type="button" class="tbtn" id="runsOpen">Runs</button>
+    <button type="button" class="tbtn" id="toolsOpen">Tools</button>
+    <button type="button" class="tbtn" id="unloadBtn" title="Stop the active job and free all VRAM training holds">Unload models</button>
+  </div>
+</header>
+
+<section class="strip" id="strip" aria-label="Essentials">
+  <div class="strip-fields" id="stripFields"></div>
+  <div class="gpu" id="gpu"><span class="gpu-name">GPU</span><span class="gpu-vram">reading</span></div>
+</section>
+
+<main class="grid">
+  <nav class="rail" id="rail" aria-label="Sections"></nav>
+  <div class="form" id="form"></div>
+
+  <aside class="side">
+    <div class="side-act">
+      <button type="button" class="go" id="startBtn">Start</button>
+      <p class="queue" id="queue">Idle</p>
+    </div>
+
+    <div class="checks" id="checks"></div>
+
+    <details class="disc" id="cmdDisc">
+      <summary><span class="chev" aria-hidden="true"></span>Command</summary>
+      <div class="disc-body">
+        <pre class="cmd" id="cmdText">The command appears once the form validates.</pre>
+        <button type="button" class="tbtn" id="cmdCopy">Copy</button>
+      </div>
+    </details>
+
+    <div class="dialcard">
+      <svg class="dial" id="dial" viewBox="0 0 220 258" role="img" aria-labelledby="dialTitle">
+        <title id="dialTitle">Training progress</title>
+        <defs>
+          <mask id="litMask" maskUnits="userSpaceOnUse" x="0" y="0" width="220" height="258">
+            <rect x="0" y="0" width="220" height="258" fill="#000"/>
+            <path id="litShape" d="" fill="#fff"/>
+          </mask>
+        </defs>
+        <circle class="dial-dark" cx="110" cy="96" r="80"/>
+        <path class="dial-lit" id="dialLit" d=""/>
+        <g class="dial-terrain" mask="url(#litMask)" id="dialTerrain">
+          <circle cx="86" cy="64" r="13"/>
+          <circle cx="129" cy="121" r="18"/>
+          <circle cx="146" cy="62" r="7.5"/>
+          <circle cx="97" cy="136" r="6"/>
+          <circle cx="63" cy="102" r="9"/>
+          <circle cx="119" cy="31" r="5"/>
+          <circle cx="148" cy="108" r="4"/>
+        </g>
+        <path class="dial-edge" id="dialEdge" d="" />
+        <circle class="dial-limb" cx="110" cy="96" r="80"/>
+        <text class="dial-num" id="dialNum" x="110" y="212"
+              text-anchor="middle" dominant-baseline="central">0%</text>
+        <text class="dial-state" id="dialState" x="110" y="240"
+              text-anchor="middle" dominant-baseline="central">idle</text>
+      </svg>
+      <dl class="mets" id="mets"></dl>
+    </div>
+
+    <div class="block">
+      <h3 class="blockhead">Loss / epoch</h3>
+      <canvas class="curve" id="curve" width="720" height="260" hidden></canvas>
+      <p class="quiet" id="curveNote">No loss data yet.</p>
+    </div>
+
+    <div class="block">
+      <h3 class="blockhead">Log</h3>
+      <div class="log" id="log" tabindex="0" hidden></div>
+      <p class="quiet" id="logNote">Waiting for a run.</p>
+    </div>
+
+    <div class="block">
+      <h3 class="blockhead">Samples</h3>
+      <div class="samples" id="samples"></div>
+      <p class="quiet" id="samplesNote">No sample images yet.</p>
+    </div>
+  </aside>
+</main>
+
+<div class="drawer" id="runsDrawer" hidden role="dialog" aria-label="Training saves" aria-modal="true">
+  <div class="drawer-sheet">
+    <div class="drawer-top">
+      <h2 class="drawer-title">Training saves</h2>
+      <button type="button" class="xbtn" id="runsClose" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <div class="runlist" id="runList"></div>
+      <div class="rundetail" id="runDetail"></div>
+    </div>
+  </div>
+</div>
+
+<div class="drawer" id="toolsDrawer" hidden role="dialog" aria-label="Tools" aria-modal="true">
+  <div class="drawer-sheet">
+    <div class="drawer-top">
+      <h2 class="drawer-title">Tools</h2>
+      <button type="button" class="xbtn" id="toolsClose" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <div class="toollist" id="toolList"></div>
+      <div class="toolpanel" id="toolPanel"></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="configModal" hidden role="dialog" aria-labelledby="configTitle" aria-modal="true">
+  <div class="modal-sheet config-sheet">
+    <h2 class="modal-title" id="configTitle">Run config</h2>
+    <label for="configPath">TOML file path</label>
+    <div class="modal-bar">
+      <input id="configPath" type="text" spellcheck="false">
+      <button type="button" class="tbtn" id="configBrowse">Browse</button>
+    </div>
+    <p class="quiet" id="configNote">Start automatically saves a run config beside your dataset folders.</p>
+    <div class="modal-foot">
+      <button type="button" class="tbtn" id="configCancel">Cancel</button>
+      <button type="button" class="tbtn" id="configApply">Export</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="browse" hidden role="dialog" aria-label="Choose a path" aria-modal="true">
+  <div class="modal-sheet">
+    <div class="modal-top">
+      <h2 class="modal-title" id="browseTitle">Choose a path</h2>
+      <button type="button" class="xbtn" id="browseClose" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"/></svg>
+      </button>
+    </div>
+    <div class="modal-bar">
+      <button type="button" class="tbtn" id="browseUp">Up</button>
+      <input id="browsePath" type="text" spellcheck="false" aria-label="Current path">
+      <button type="button" class="tbtn" id="browseGo">Open</button>
+    </div>
+    <div class="fsrecent" id="browseRecent" hidden></div>
+    <div class="fslist" id="browseList"></div>
+    <div class="modal-foot">
+      <p class="quiet" id="browsePick">Nothing chosen.</p>
+      <button type="button" class="tbtn tbtn-go" id="browseUse">Use this</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="lightbox" hidden role="dialog" aria-label="Sample image" aria-modal="true">
+  <div class="lb-sheet">
+    <button type="button" class="xbtn lb-x" id="lbClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"/></svg>
+    </button>
+    <div class="lb-frame">
+      <img id="lbImg" alt="">
+      <div class="lb-tag" id="lbTag" aria-live="polite"><b id="lbEpoch"></b><span id="lbCkpt"></span></div>
+      <button type="button" class="lb-nav lb-prev" id="lbPrev" aria-label="Previous image">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 L8 12 L15 19"/></svg>
+      </button>
+      <button type="button" class="lb-nav lb-next" id="lbNext" aria-label="Next image">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 L16 12 L9 19"/></svg>
+      </button>
+    </div>
+    <p class="quiet lb-cap"><span id="lbCap"></span><span id="lbCount"></span></p>
+  </div>
+</div>
+
+<div class="modal" id="epochViewer" hidden role="dialog" aria-labelledby="epochTitle" aria-modal="true">
+  <div class="modal-sheet epoch-sheet">
+    <div class="modal-top">
+      <h2 class="modal-title" id="epochTitle">Loss / epoch</h2>
+      <button type="button" class="xbtn" id="epochClose" aria-label="Close epoch graph">×</button>
+    </div>
+    <div class="epoch-body">
+      <p class="quiet" id="epochRun"></p>
+      <p class="quiet">Select an epoch dot to inspect its checkpoint and samples. Recorded loss, without smoothing.</p>
+      <div class="epoch-plot"><canvas class="curve" id="epochCurve"></canvas><div id="epochDots"></div></div>
+      <p class="quiet" id="epochNote" role="status"></p>
+      <div class="epoch-nav"><button type="button" class="tbtn" id="epochPrev">Previous epoch</button><select id="epochSelect" aria-label="Select epoch"></select><button type="button" class="tbtn" id="epochNext">Next epoch</button></div>
+      <h3 id="epochReading"></h3>
+      <div class="checkpoint-list" id="epochCheckpoints"></div>
+      <p class="quiet" id="epochCheckpointNote"></p>
+      <div class="samplegrid" id="epochSamples"></div>
+      <p class="quiet" id="epochSampleNote"></p>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+# Research-informed starting point; see presets/GUIDE.md for assumptions and tuning.
+# Model paths, train folder, output name and sample prompts stay local.
+mode = "sdxl_vpred_finetune"
+name = "SDXL v-pred Fine-tune Style"
+preserve_paths = true
+
+[values]
+resolution = "1024,1024"
+enable_bucket = true
+bucket_no_upscale = true
+min_bucket_reso = 512
+max_bucket_reso = 2048
+bucket_reso_steps = 64
+caption_extension = ".txt"
+num_repeats = 1
+batch_size = 1
+shuffle_caption = false
+caption_dropout_rate = 0.0
+caption_tag_dropout_rate = 0.0
+flip_aug = false
+random_crop = false
+lr_scheduler = "constant_with_warmup"
+lr_warmup_steps = "0.05"
+gradient_accumulation_steps = 1
+seed = 42
+mixed_precision = "bf16"
+save_precision = "bf16"
+full_bf16 = false
+full_fp16 = false
+gradient_checkpointing = true
+cache_latents = true
+cache_latents_to_disk = true
+cache_text_encoder_outputs = true
+cache_text_encoder_outputs_to_disk = true
+max_data_loader_n_workers = 2
+persistent_data_loader_workers = true
+save_model_as = "safetensors"
+save_every_n_epochs = 1
+sample_every_n_epochs = 1
+loss_type = "l2"
+max_grad_norm = 1.0
+log_with = "none"
+attention = "sdpa"
+no_half_vae = true
+max_token_length = 225
+v_parameterization = true
+zero_terminal_snr = true
+max_train_epochs = 10
+optimizer_type = "Adafactor"
+optimizer_args = "scale_parameter=False relative_step=False warmup_init=False"
+learning_rate = 5e-06
+train_text_encoder = false
+fused_backward_pass = true
+min_snr_gamma = 5.0

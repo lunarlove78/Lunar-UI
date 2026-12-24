@@ -1,0 +1,39 @@
+mode = "sdxl_finetune"
+name = "SDXL Fine-tune 24GB"
+
+[values]
+resolution = "1024,1024"
+enable_bucket = true
+min_bucket_reso = 512
+max_bucket_reso = 2048
+bucket_reso_steps = 64
+caption_extension = ".txt"
+max_train_epochs = 10
+lr_scheduler = "constant_with_warmup"
+lr_warmup_steps = "0.05"
+gradient_accumulation_steps = 1
+seed = 42
+mixed_precision = "bf16"
+save_precision = "bf16"
+gradient_checkpointing = true
+cache_latents = true
+cache_latents_to_disk = true
+max_data_loader_n_workers = 2
+persistent_data_loader_workers = true
+save_model_as = "safetensors"
+save_every_n_epochs = 1
+loss_type = "l2"
+max_grad_norm = 1.0
+log_with = "none"
+train_dir = ""
+num_repeats = 1
+no_half_vae = true
+attention = "sdpa"
+optimizer_type = "Adafactor"
+optimizer_args = "scale_parameter=False relative_step=False warmup_init=False"
+learning_rate = 1e-05
+train_text_encoder = false
+full_bf16 = true
+batch_size = 1
+fused_backward_pass = true
+output_name = "sdxl_finetune_24gb"

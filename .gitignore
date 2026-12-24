@@ -1,0 +1,39 @@
+# Lunar keeps everything it creates inside this folder. None of it is committed.
+.runtime/
+.venv/
+tmp/
+outputs/
+outputs-saved/
+/templates/
+projects/
+cache/
+logs/
+data/
+
+# Models: keep the folders, never the weights.
+models/**/*
+!models/**/.gitkeep
+
+# User settings are per-install.
+config/user.yaml
+config/user*.yaml
+# The tag autocomplete's own two files: a hand-written list and a use counter.
+config/my-tags.txt
+config/tag-usage.json
+
+# Node is a build-time tool only: web/dist is committed, its inputs' deps are not.
+web/node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# vendor/ holds a pinned, headless copy of ComfyUI's comfy/ package. It IS
+# committed: users only ever run RunLunarMaster.bat, so there is no vendoring step at
+# install time. See vendor/VENDOR.md.
+vendor/**/__pycache__/
+
+# Saved prompts: the Prompts list under Generate.
+config/saved-prompts.json
+config/lora-sets.json

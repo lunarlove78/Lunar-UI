@@ -1,0 +1,17 @@
+# Created by install.bat, rebuilt on any machine
+venv/
+bin/
+sd-scripts/
+
+# Downloads and browser caches; the QA harness scripts are kept
+cache/*
+!cache/*.py
+
+# Training output and personal presets
+runs/
+presets/user/
+settings.json
+
+__pycache__/
+*.pyc
+.pytest_cache/

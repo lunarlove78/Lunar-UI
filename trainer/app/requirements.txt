@@ -1,0 +1,19 @@
+fastapi
+uvicorn
+tomli-w
+tomli; python_version < "3.11"
+pytest
+# Dataset preview and Dataset check: image sizes from the file header only.
+pillow>=13.0.0
+safetensors
+# Tools panel: the TensorBoard tool.
+tensorboard
+# Prodigy (used by the shipped Prodigy presets) arrives with
+# sd-scripts/requirements.txt as prodigyopt==1.1.2; nothing to add here.
+
+# Security floors (pillow above too): each fixes published advisories
+# in the versions other requirements pulled in before.
+filelock>=4.3.0
+certifi>=2026.10.19
+setuptools>=84.1.0
+opentelemetry-api>=1.45.2

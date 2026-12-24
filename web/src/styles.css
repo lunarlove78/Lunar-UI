@@ -1,0 +1,6092 @@
+/* ===========================================================================
+   Lunar — one warm-ink world, one bespoke geometry.
+
+   The signature carried from phase 1 is THE CHAMFER: a single cut corner, at
+   three sizes (22px on the output panel, 14px on Generate, 6px on tabs and
+   cards) and echoed once inside every icon. Nav, buttons, panels, cards and
+   the icon set all speak that one language.
+
+   Depth is tonal: a surface steps a hair lighter than what is under it and
+   carries a stroke set in its OWN colour at low opacity. No drop shadows, no
+   glows, no blurred halos anywhere. Grain sits on the substrate only, never
+   over text. Hover is a tonal shift, never a movement.
+   =========================================================================== */
+
+/* ---------------------------------------------------------------------------
+   the palette
+
+   Every colour in this file comes from one of the tokens below, and every one
+   of those tokens is a plain #rrggbb the user can edit in Settings -> User
+   interface. Nothing downstream hard-codes a hex, so recolouring the world is
+   eighteen values and no code.
+
+   The derived tokens (--edge, --edge-hi, --scrim) are color-mix() over an
+   editable base, which is exactly the rgba() they replaced: mixing with
+   `transparent` in srgb is premultiplied, so 9% of --line is rgba(line, .09)
+   to the byte. The defaults below are Lunar, the palette the UI ships on.
+   --------------------------------------------------------------------------- */
+:root {
+  /* surfaces, lightest-sitting-on-darkest */
+  --ink: #151423;
+  --panel: #2d2945;
+  --panel-hi: #353254;
+  --panel-lift: #473d74;
+
+  /* text tiers */
+  --bone: #e0e0e0;
+  --dim: #d2cec4;
+  --quiet: #aea99d; /* the quietest text tier; still clears 4.5:1 on every panel */
+  --faint: #4c473d; /* marks and rules only: too dark to carry text */
+
+  /* Tonal, desaturated — steps off the substrate, not poster-bright pops. */
+  --calm: #9dab8c;
+  --work: #c2a25d;
+  --alert: #bb6a4c;
+
+  /* strokes: one editable colour, two fixed strengths */
+  --line: #e9e3d4;
+  --edge: color-mix(in srgb, var(--line) 9%, transparent);
+  --edge-hi: color-mix(in srgb, var(--line) 16%, transparent);
+
+  /* Generate, and the two states that are not just a token reused */
+  --btn-bg: #fffaf0; /* the lit fill under the pointer */
+  --btn-fg: #180d07; /* the label on a Stop button */
+  --btn-hover: #c8785a; /* the lit fill of a Stop button */
+
+  /* overlays */
+  --scrim-color: #12101d;
+  --scrim: color-mix(in srgb, var(--scrim-color) 86%, transparent);
+  --select: #c2a25d; /* the selection tint, laid on at 30% */
+  --brush: #e9e3d4; /* the inpaint mask, on screen only */
+
+  --chamfer-lg: 22px;
+  --chamfer-md: 14px;
+  --chamfer-sm: 6px;
+
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Open Sans Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --row: 30px;
+  --ease: cubic-bezier(0.32, 0.72, 0.3, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--bone);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-y: scroll;
+}
+
+/* One directional wash from the top-left — a single light source with real
+   falloff, not a centred halo and not drifting blobs. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(148deg, color-mix(in srgb, var(--bone) 3.5%, transparent), transparent 46%);
+}
+
+/* Grain on the substrate, behind everything the user reads. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.035'/%3E%3C/svg%3E");
+}
+
+#app {
+  position: relative;
+  z-index: 1;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--select) 30%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--bone);
+  outline-offset: 1px;
+}
+
+/* ---------------------------------------------------------------------------
+   type
+   --------------------------------------------------------------------------- */
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92em;
+  letter-spacing: 0.01em;
+}
+
+.label {
+  display: block;
+  font-size: 13px;
+  color: var(--dim);
+  margin: 0 0 4px;
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--dim);
+  line-height: 1.45;
+}
+
+h2 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: -0.008em;
+}
+
+/* ---------------------------------------------------------------------------
+   top bar — the quicksettings row
+   --------------------------------------------------------------------------- */
+.top {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: nowrap; /* the quick boxes shrink before anything drops a row */
+  padding: 10px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--edge);
+}
+
+/* The wordmark is drawn, not typed into a tile: the chamfer mark sits beside
+   letterspaced caps at the same optical weight. */
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+  margin-right: 4px;
+}
+
+.wordmark svg {
+  display: block;
+}
+
+.wordmark b {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  padding-right: 0.16em; /* the tracking would otherwise hang off the right */
+}
+
+@media (max-width: 1100px) {
+  .top {
+    flex-wrap: wrap;
+  }
+}
+
+.quick {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.quick > .label {
+  margin: 0;
+  flex: none;
+}
+
+.top .spacer {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+/* ---------------------------------------------------------------------------
+   the model picker's list
+
+   The same panel the tag completion uses -- one surface a step off the box, a
+   hairline in the line colour, no shadow and no glow -- hung off the control
+   with a fixed position so no ancestor can clip it. Rows are the tag list's
+   20px plus room for a checkbox: the name takes what is left, the base type is
+   a word in the quiet tier rather than a badge, and the star is the real
+   checkbox from everywhere else in the app.
+   --------------------------------------------------------------------------- */
+.mppop {
+  position: fixed;
+  z-index: 6;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--edge-hi);
+}
+
+/* Plain quiet text, not a tracked caps label: it sorts the list, it is not a
+   heading of the page. */
+.mphead {
+  padding: 5px 6px 2px;
+  font-size: 11.5px;
+  color: var(--quiet);
+}
+
+.mprow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 12.5px;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.mprow:hover,
+.mprow[data-active] {
+  background: var(--panel-hi);
+  color: var(--bone);
+}
+
+.mprow[aria-selected="true"] .mpname {
+  color: var(--bone);
+}
+
+.mpname {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mpmark {
+  font-size: 11.5px;
+  color: var(--quiet);
+}
+
+/* the label is only there to widen the hit area; there is no word in it.
+   The padding is the hit area, the negative margin keeps the row's layout. */
+.mpstar {
+  gap: 0;
+  padding: 5px 8px;
+  margin: -5px -8px;
+}
+
+.arch {
+  font-size: 13px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.arch b {
+  color: var(--bone);
+  font-weight: 500;
+}
+
+/* VRAM meter: a real gauge for real data. Square caps on a square track, so
+   nothing rounds off mid-transition. */
+.vram {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 156px;
+}
+
+.vram .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.vram .track {
+  position: relative;
+  height: 4px;
+  background: color-mix(in srgb, var(--bone) 8%, transparent);
+}
+
+.vram .fill {
+  height: 100%;
+  background: var(--calm);
+  transition:
+    width 0.35s var(--ease),
+    background-color 0.35s var(--ease);
+}
+
+.vram[data-level="warn"] .fill {
+  background: var(--work);
+}
+
+.vram[data-level="alert"] .fill {
+  background: var(--alert);
+}
+
+/* The cap is a fact about the card, so it is drawn on the track as a tick. */
+.vram .cap {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--bone);
+  opacity: 0.45;
+}
+
+/* ---------------------------------------------------------------------------
+   buttons — three roles, three distinct shapes. Never a filled/outlined pair.
+   --------------------------------------------------------------------------- */
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* quiet: the default tool button */
+.btn {
+  height: var(--row);
+  padding: 0 12px;
+  background: var(--panel-hi);
+  color: var(--bone);
+  border: 1px solid var(--edge);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--panel-lift);
+  border-color: var(--edge-hi);
+}
+
+.btn[aria-pressed="true"] {
+  background: var(--panel-lift);
+  color: var(--bone);
+  border-color: var(--edge-hi);
+}
+
+/* icon-only: the bare mark, no tile behind it */
+.icon-btn {
+  width: var(--row);
+  height: var(--row);
+  flex: none;
+  display: grid;
+  place-items: center;
+  /* the UA gives a button 1px 6px of padding, which leaves a small icon
+     button's content box narrower than the glyph: the mark then overflows to
+     one side instead of sitting dead centre */
+  padding: 0;
+  color: var(--dim);
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--bone);
+  background: var(--panel-hi);
+  border-color: var(--edge);
+}
+
+.icon-btn svg {
+  display: block;
+}
+
+/* primary: the one action on the screen, wearing the signature chamfer and
+   doubling as the progress readout while a job runs. */
+.generate {
+  position: relative;
+  width: 100%;
+  min-height: 46px;
+  padding: 12px 18px;
+  /* A theme MAY re-colour this one button on its own; almost none do, so the
+     two tokens are unset and these are the colours it has always worn. */
+  background: var(--gen-bg, var(--bone));
+  color: var(--gen-fg, var(--ink));
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  overflow: hidden;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--chamfer-md)),
+    calc(100% - var(--chamfer-md)) 100%,
+    0 100%
+  );
+}
+
+.generate:hover:not(:disabled) {
+  background: var(--btn-bg);
+}
+
+.generate.stop {
+  background: var(--alert);
+  color: var(--btn-fg);
+}
+
+.generate.stop:hover:not(:disabled) {
+  background: var(--btn-hover);
+}
+
+/* While a job runs the one button is two: stop it, or keep what there is.
+   Interrupt holds the count and most of the width; Skip takes the cut corner. */
+.runsplit {
+  display: flex;
+  gap: 4px;
+}
+
+.runsplit .generate.stop {
+  flex: 1;
+  min-width: 0;
+  clip-path: none;
+}
+
+.runsplit .generate.skip {
+  flex: none;
+  width: auto;
+  padding: 12px 20px 12px 16px;
+  background: var(--panel-lift);
+  color: var(--bone);
+}
+
+.runsplit .generate.skip:hover:not(:disabled) {
+  background: var(--btn-hover);
+  color: var(--btn-fg);
+}
+
+/* The fill runs the FULL track width with square caps and one steady ease, so
+   there is no cap flip and no partial fill. */
+.generate .track {
+  position: absolute;
+  inset: 0;
+  background: var(--work);
+  transform-origin: left center;
+  transition: width 0.2s linear;
+  width: 0;
+}
+
+.generate .face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.generate .face .count {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+/* ---------------------------------------------------------------------------
+   form controls
+   --------------------------------------------------------------------------- */
+input,
+select,
+textarea,
+.mpbtn {
+  font: inherit;
+  color: var(--bone);
+  background: var(--panel-hi);
+  border: 1px solid var(--edge);
+  padding: 0 9px;
+  height: var(--row);
+  width: 100%;
+  min-width: 0;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+input:hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled),
+.mpbtn:hover:not(:disabled) {
+  border-color: var(--edge-hi);
+}
+
+/* A control that cannot be used has to say so, or it reads as a live one that
+   does nothing. The same quiet tier the idle axis boxes already use: still a
+   readable word, plainly not the live one. */
+input:disabled,
+select:disabled,
+textarea:disabled,
+.mpbtn:disabled {
+  color: var(--quiet);
+  cursor: default;
+}
+
+input:focus,
+select:focus,
+textarea:focus,
+.mpbtn:focus {
+  outline: none;
+  border-color: var(--bone);
+}
+
+/* The 9px of right padding every other box carries would sit BEHIND the
+   spinner, not beside it: Chrome lays ::-webkit-inner-spin-button at the right
+   edge of the CONTENT box, so the padding pushes the arrows ten pixels inboard,
+   over the digits, and leaves a dead strip where the field's edge is -- which is
+   where a pointer aims. A click that misses lands on the text and only focuses
+   the box, so the arrows read as dead. The arrows cannot be made bigger instead:
+   setting a height on that pseudo-element removes it outright. */
+input[type="number"] {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  text-align: right;
+  padding-right: 2px;
+}
+
+select,
+.mpbtn {
+  appearance: none;
+  cursor: pointer;
+  font-size: 14px;
+  /* the caret is part of the icon system: one chamfered tick */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'%3E%3Cpath d='M1 1.5 5 5.5 9 1.5' fill='none' stroke='%238a8375' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  padding-right: 26px;
+  text-overflow: ellipsis;
+}
+
+/* The model picker's closed state is that same box, drawn: a button, because
+   the open list holds checkboxes and a <select> cannot. Everything about it
+   above is shared with the real thing, so the two cannot drift apart. */
+.mpbtn {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+  line-height: calc(var(--row) - 2px);
+}
+
+select option {
+  background: var(--panel-hi);
+  color: var(--bone);
+}
+
+textarea {
+  height: auto;
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: vertical;
+  font-size: 15px;
+}
+
+/* checkbox: the same cut corner as everything else, drawn not defaulted */
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  user-select: none;
+}
+
+.check input {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  padding: 0;
+  /* the UA ships a checkbox with margin: 3px 3px 3px 4px, which knocks the
+     label 7px off the grid and the box off its own vertical centre */
+  margin: 0;
+  background: var(--panel-hi);
+  border: 1px solid var(--edge-hi);
+  cursor: pointer;
+  clip-path: polygon(0 0, 100% 0, 100% 70%, 70% 100%, 0 100%);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.check input:checked {
+  background: var(--bone);
+  border-color: var(--bone);
+}
+
+.check input:checked::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 15 15'%3E%3Cpath d='M3.6 7.7 6.2 10.2 11.2 4.6' fill='none' stroke='%23100e0b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 15px 15px no-repeat;
+}
+
+/* slider + number pair: typing and dragging both work */
+.slider {
+  display: grid;
+  grid-template-columns: 1fr 74px;
+  gap: 10px;
+  align-items: center;
+}
+
+.slider input[type="range"] {
+  appearance: none;
+  height: var(--row);
+  padding: 0;
+  /* the UA gives a range input 2px of margin all round, which makes the pair
+     4px taller than a plain box and drops the number beside it 2px below the
+     box in the next column of the same row */
+  margin: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+  background: color-mix(in srgb, var(--bone) 11%, transparent);
+}
+
+.slider input[type="range"]::-moz-range-track {
+  height: 3px;
+  background: color-mix(in srgb, var(--bone) 11%, transparent);
+}
+
+/* the thumb repeats the chamfer at its smallest size */
+.slider input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 14px;
+  margin-top: -5.5px;
+  background: var(--bone);
+  clip-path: polygon(0 0, 100% 0, 100% 72%, 60% 100%, 0 100%);
+  transition: background-color 0.15s ease;
+}
+
+.slider input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 14px;
+  border: 0;
+  border-radius: 0;
+  background: var(--bone);
+  clip-path: polygon(0 0, 100% 0, 100% 72%, 60% 100%, 0 100%);
+}
+
+.slider input[type="range"]:hover:not(:disabled)::-webkit-slider-thumb {
+  background: var(--btn-bg);
+}
+
+/* the thumb is a mark, not a word, so an unusable one drops to the mark tier */
+.slider input[type="range"]:disabled {
+  cursor: default;
+}
+
+.slider input[type="range"]:disabled::-webkit-slider-thumb {
+  background: var(--faint);
+}
+
+.slider input[type="range"]:disabled::-moz-range-thumb {
+  background: var(--faint);
+}
+
+/* The name drawn inside the track: the track is a box, the fill runs to the
+   thumb in --p (0 to 1, thumb-centre corrected), and the label sits on both
+   in the one tier that clears the fill and the empty track alike. */
+.sltrack {
+  position: relative;
+  height: var(--row);
+  min-width: 0;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+.sltrack::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to right,
+    var(--panel-lift) calc(3px + (100% - 6px) * var(--p)),
+    transparent calc(3px + (100% - 6px) * var(--p))
+  );
+}
+
+.sllabel {
+  position: absolute;
+  z-index: 1;
+  left: 7px;
+  right: 14px;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.sltrack input[type="range"] {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* the track is the box, so the native line goes and the thumb is a bar */
+.sltrack input[type="range"]::-webkit-slider-runnable-track {
+  height: 100%;
+  background: none;
+}
+
+.sltrack input[type="range"]::-moz-range-track {
+  height: 100%;
+  background: none;
+}
+
+.sltrack input[type="range"]::-webkit-slider-thumb {
+  width: 6px;
+  height: calc(var(--row) - 2px);
+  margin-top: 0;
+  clip-path: none;
+}
+
+.sltrack input[type="range"]::-moz-range-thumb {
+  width: 6px;
+  height: calc(var(--row) - 2px);
+  clip-path: none;
+}
+
+.field + .field {
+  margin-top: 13px;
+}
+
+/* ...but inside a grid the "sibling" is the NEXT COLUMN, not the next row, so
+   the stacking margin would push column two down and the two headings would
+   no longer share a baseline. Parallel columns must line up. */
+.grid2 > .field + .field,
+.grid3 > .field + .field,
+.row > .field + .field {
+  margin-top: 0;
+}
+
+/* A grid is one row of the stack, so what follows it needs the stack's gap,
+   and so does a grid that follows a plain row. */
+.grid2 + .field,
+.grid3 + .field,
+.grid2 + .grid2,
+.field + .grid2 {
+  margin-top: 13px;
+}
+
+/* A control that belongs to a heading rather than to its value: the
+   width/height swap sits on the label line and costs no row of its own. */
+.labelrow {
+  display: flex;
+  align-items: center;
+  /* tight against the heading it belongs to: pushed to the far edge of the
+     cell it would read as the next column's control */
+  justify-content: flex-start;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.labelrow > .label {
+  margin: 0;
+}
+
+.labelrow .icon-btn {
+  /* smaller than the 13px label's own line box, so a heading carrying a
+     button is exactly as tall as one that does not and the two columns of a
+     grid keep the same baseline */
+  width: 19px;
+  height: 18px;
+}
+
+/* A word on the heading line, at the icon buttons' height, so it takes no row
+   of its own and the pair of columns keeps one baseline. */
+.headbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--panel-hi);
+  color: var(--dim);
+  border: 1px solid var(--edge);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.headbtn svg {
+  flex: none;
+}
+
+.headbtn:hover:not(:disabled),
+.headbtn[aria-pressed="true"] {
+  background: var(--panel-lift);
+  border-color: var(--edge-hi);
+  color: var(--bone);
+}
+
+/* why a heading's controls are missing, said where they would have been */
+.headnote {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+
+/* A heading that carries controls is taller than the plain one beside it:
+   the pair of sliders meet at the bottom of the row instead. */
+.grid2:has(> .field > .labelrow) {
+  align-items: end;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 13px;
+}
+
+.grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 13px;
+}
+
+/* A readout standing in for a control in a paired row takes the same band as
+   the control beside it, so the two sit on one centre line instead of the
+   words riding at the top of the box next to them. */
+.grid2 > .field > .hint.mono,
+.grid3 > .field > .hint.mono {
+  display: flex;
+  align-items: center;
+  min-height: var(--row);
+}
+
+/* ---------------------------------------------------------------------------
+   tabs — a treated nav, not a flush row of links. The active tab is the only
+   one wearing the chamfer and the lifted surface; there is no dot, no
+   underline, and nothing grows on hover.
+   --------------------------------------------------------------------------- */
+.tabs {
+  display: flex;
+  gap: 3px;
+  padding: 0 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--edge);
+}
+
+/* every section in one row outgrows a narrow window: tighten the row there
+   (no overflow scroll, the preset bar's menus open out of this row) */
+@media (max-width: 1280px) {
+  .tabs {
+    padding: 0 10px;
+  }
+
+  nav.tabs button {
+    padding-left: 8px;
+    padding-right: 8px;
+    font-size: 13.5px;
+  }
+}
+
+.tabs button {
+  flex: none;
+  padding: 9px 16px 8px;
+  font-size: 14.5px;
+  color: var(--dim);
+  background: transparent;
+  border-bottom: 2px solid transparent;
+}
+
+.tabs button:hover {
+  color: var(--bone);
+}
+
+.tabs button[aria-selected="true"] {
+  color: var(--bone);
+  font-weight: 600;
+  background: var(--panel-hi);
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+
+/* three tools behind one tab, their list hung straight under it: a gap would
+   be a place for the pointer to fall out of the menu */
+.tooltab {
+  position: relative;
+  display: flex;
+}
+
+.tooltab > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tooltab > button[aria-expanded="true"] {
+  color: var(--bone);
+}
+
+.tooltab > button svg {
+  flex: none;
+  transform: rotate(90deg);
+}
+
+.tabs .toolmenu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 150px;
+}
+
+.tabs .toolmenu button {
+  padding: 8px 12px;
+  font-size: 14px;
+  border-bottom: 0;
+}
+
+.tabs .toolmenu button[aria-checked="true"] {
+  color: var(--bone);
+  font-weight: 600;
+}
+
+/* either side of Train: neither what makes pictures nor what sorts them */
+.tabsep {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--edge-hi);
+}
+
+/* ---------------------------------------------------------------------------
+   the preset cluster, riding at the right end of the tab strip
+
+   It belongs to the tab it sits on, so it sits on the tab row itself rather
+   than in a bar of its own. Everything here is sized to fit inside the height
+   the tabs already have: the strip must not grow by a pixel when the cluster
+   appears. The buttons are the tab buttons' quieter cousins -- dim text that
+   comes up to bone, nothing else.
+   --------------------------------------------------------------------------- */
+/* the preset menu and the Settings mark, together at the right end */
+.tabtail {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* With a toast on screen the two travel together at the right end, the toast
+   immediately to the left, rather than drifting apart into the middle. */
+.notice + .tabtail {
+  margin-left: 10px;
+}
+
+/* and when the two do not fit, the toast is what gives way first: it is
+   readable in full on hover, the controls are not */
+.tabs .notice {
+  flex-shrink: 4;
+}
+
+.presets {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.tabtail .presets {
+  margin-left: 0;
+}
+
+/* Browser is a full tab in among the small controls, so it keeps a tab's height */
+.tabtail > button[role="tab"] {
+  align-self: stretch;
+}
+
+/* One button: the preset the tab is on, and a caret for the list. Quiet text
+   like the tabs beside it, nothing else. */
+.tabs .presets .presetbtn {
+  /* the name gives way when the strip is tight, down to its caret, rather
+     than the button spilling over the marks beside it */
+  flex: 0 1 auto;
+  min-width: 48px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 5px 8px;
+  font-size: 13px;
+  color: var(--dim);
+  border-bottom: 0;
+}
+
+.tabs .presets .presetbtn:hover,
+.tabs .presets .presetbtn[aria-expanded="true"] {
+  color: var(--bone);
+}
+
+.presetbtn .pname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the caret points down: a list hangs under it */
+.presetbtn svg {
+  flex: none;
+  transform: rotate(90deg);
+}
+
+/* the list: the tile menu's own plain rows, hung under the button's right end */
+.tabs .presetmenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 240px;
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.tabs .presetmenu button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  border-bottom: 0;
+}
+
+.tabs .presetmenu button[aria-checked="true"] {
+  color: var(--bone);
+  font-weight: 600;
+}
+
+.tabs .presetmenu button:disabled,
+.tabs .presetmenu button:disabled:hover {
+  color: var(--quiet);
+  background: transparent;
+  opacity: 1;
+}
+
+.presetmenu .pname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.presetmenu .pdefault {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--quiet);
+}
+
+.presetmenu hr {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
+
+.presetask {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.presetask input {
+  height: 28px;
+  font-size: 13px;
+}
+
+.presetq {
+  font-size: 13px;
+  color: var(--bone);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.presetacts {
+  display: flex;
+  gap: 4px;
+}
+
+.tabs .presetacts .btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--bone);
+}
+
+/* quiet text, like the preset menu it sits beside */
+.tabs .unloadbtn {
+  padding: 5px 8px;
+  font-size: 13px;
+  white-space: nowrap;
+  border-bottom: 0;
+}
+
+.tabs .unloadbtn:disabled {
+  color: var(--quiet);
+}
+
+.tabs .bigmark {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-bottom: 1px solid transparent;
+}
+
+.tabs .bigmark[aria-pressed="true"] {
+  color: var(--bone);
+  background: var(--panel-hi);
+  border-color: var(--edge);
+}
+
+/* Armed, the clear mark says what a second press deletes, beside itself and
+   in the alert tone; the frame widens to hold the words. */
+.tabs .clearbtn[aria-pressed="true"] {
+  width: auto;
+  display: flex;
+  gap: 6px;
+  padding-left: 9px;
+  color: var(--alert);
+}
+
+.clearsay {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.tabs .clearbtn:not([aria-pressed="true"]) .clearsay {
+  display: none;
+}
+
+/* The same cluster at the top of the Tagger's settings column, where it is
+   about the form under it rather than about a tab. It is not in the strip, so
+   it starts at the column's left edge and leaves one line of air under itself;
+   everything else about it is the strip's, said again below. */
+.tagpresets {
+  margin-left: 0;
+  margin-bottom: 12px;
+}
+
+.tabs .presets select,
+.tagpresets select,
+.tabs .presets input,
+.tagpresets input {
+  width: auto;
+  height: 26px;
+  font-size: 13px;
+}
+
+.tabs .presets .preset-pick,
+.tagpresets .preset-pick {
+  max-width: 190px;
+}
+
+.tabs .presets .preset-name,
+.tagpresets .preset-name {
+  width: 150px;
+}
+
+.tabs .presets .preset-ask,
+.tagpresets .preset-ask {
+  max-width: 190px;
+  padding-right: 4px;
+  font-size: 13px;
+  color: var(--bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tabs .presets button,
+.tagpresets button {
+  padding: 5px 8px;
+  font-size: 13px;
+  color: var(--dim);
+  border-bottom: 0;
+}
+
+.tabs .presets button:hover:not(:disabled),
+.tagpresets button:hover:not(:disabled) {
+  color: var(--bone);
+}
+
+/* The default is a state, not a highlight: the word it is on reads as chosen
+   the same way a selected tab does, by coming up to bone. */
+.tabs .presets button[aria-pressed="true"],
+.tagpresets button[aria-pressed="true"] {
+  color: var(--bone);
+  font-weight: 600;
+}
+
+/* The same quiet tier a disabled select already uses: plainly not the live
+   word, still a readable one. The default 0.4 opacity on top of that would
+   push it under the panel it sits on. */
+.tabs .presets button:disabled,
+.tagpresets button:disabled,
+.tabs .presets button:disabled:hover,
+.tagpresets button:disabled:hover {
+  color: var(--quiet);
+  opacity: 1;
+  cursor: default;
+}
+
+.subtabs {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.subtabs > button,
+.subtabs .subpop {
+  padding: 7px 13px;
+  font-size: 14px;
+  color: var(--dim);
+  background: transparent;
+}
+
+.subtabs > button:hover,
+.subtabs .subpop:hover {
+  color: var(--bone);
+}
+
+/* LoRA sets and Prompts open a list rather than a panel: open, they take the
+   lifted text tier and the tab's surface, but not its weight, which is how a
+   selected tab reads. */
+.subtabs .subpop[aria-expanded="true"] {
+  color: var(--bone);
+  background: var(--panel);
+}
+
+.subpopwrap {
+  position: relative;
+  display: flex;
+}
+
+/* The sheet of files sits at the far right end of the row, with the files
+   already picked immediately to its left. With nothing picked the bar is not
+   rendered at all, so the button takes over the push to the right. */
+.subtabs > .netpopwrap {
+  margin-left: auto;
+}
+
+.subtabs > .lorabar + .netpopwrap {
+  margin-left: 0;
+}
+
+.subtabs > .tabsep {
+  margin: 0 4px;
+}
+
+.subtabs > button[aria-selected="true"] {
+  color: var(--bone);
+  font-weight: 600;
+  background: var(--panel);
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+}
+
+/* ---------------------------------------------------------------------------
+   the networks a job is carrying, at the right end of the sub-tab row
+
+   The same bargain the preset cluster strikes on the tab row above: the files
+   belong to the form under this row, so they ride on the row rather than in a
+   strip of their own, and everything in them is sized to fit inside the height
+   the sub-tabs already have. With nothing selected the bar is not rendered at
+   all, so an empty row is exactly the row it always was.
+   --------------------------------------------------------------------------- */
+.lorabar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  margin-left: auto;
+  padding-left: 6px;
+}
+
+/* Each file reads as one pressed-in slot rather than three loose controls:
+   the surface drops a step below the row, the top edge catches the light the
+   way an indent does, and the chamfer says it is one object. */
+.loraheld {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--bone);
+  background: var(--ink);
+  box-shadow: inset 0 1px 0 var(--edge);
+  padding: 2px 4px 2px 7px;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+.loraname {
+  max-width: 150px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Which prompt an embedding is headed for: a state, so it reads in the quiet
+   tier beside the name rather than as a mark of its own. */
+.loraside {
+  color: var(--dim);
+}
+
+/* A name the LoRA folders do not have: the slot keeps its shape and takes the
+   alert edge, and the word is said once beside the name. The weight and the
+   remove mark are untouched, since it can still be edited or taken out. */
+.loraheld[data-missing="true"] {
+  box-shadow: inset 0 0 0 1px var(--alert);
+}
+
+.loramiss {
+  color: var(--alert);
+  font-size: 12px;
+}
+
+.subtabs .lorabar input {
+  width: 66px;
+  height: 26px;
+  padding: 0 7px;
+  font-size: 13px;
+}
+
+/* the slot's own gap is all the distance the remove mark needs from the
+   weight box's arrows */
+.subtabs .lorabar button {
+  width: 20px;
+  height: 26px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--dim);
+}
+
+.subtabs .lorabar button:hover {
+  color: var(--bone);
+}
+
+/* ---------------------------------------------------------------------------
+   the Train tab: the trainer's own page, filling what is left of the window.
+   It scrolls inside itself, so the outer page must not.
+   --------------------------------------------------------------------------- */
+#app:has(> .trainwrap:not([hidden])) {
+  height: 100%;
+}
+
+body:has(#app > .trainwrap:not([hidden])) {
+  overflow-y: hidden;
+}
+
+.trainwrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.trainwrap[hidden],
+.page[hidden] {
+  display: none;
+}
+
+.trainwrap iframe {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+}
+
+.trainnote {
+  margin: 0;
+  padding: 12px 20px;
+  font-size: 14px;
+  color: var(--bone);
+  background: var(--panel-hi);
+}
+
+/* how far the run is, readable from every other tab */
+.trainpct {
+  margin-left: 7px;
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--work);
+}
+
+/* ---------------------------------------------------------------------------
+   page frame
+   --------------------------------------------------------------------------- */
+.page {
+  flex: 1;
+  padding: 18px 20px 28px;
+  max-width: 1720px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.promptrow {
+  display: grid;
+  grid-template-columns: 1fr 270px;
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+
+.promptbox {
+  position: relative;
+}
+
+.promptbox + .promptbox {
+  margin-top: 10px;
+}
+
+/* The counter and the box's own tools, all in the 22px well the textarea
+   reserves under its text: nothing here adds height, and the row is held to 18px
+   so a 1.5 line box cannot reach back up into the text. */
+.counterwrap {
+  position: absolute;
+  right: 9px;
+  bottom: 2px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1;
+  /* over the text box, which is transparent so the chunk marks show through */
+  z-index: 2;
+  background: var(--panel-hi);
+  padding-left: 6px;
+}
+
+/* "Add all", in the same well: text, not a tool, at the counter's weight. The
+   label reserves the width of the longest thing it can say, so reporting back
+   never shifts the counter beside it. */
+.counterwrap .addall {
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  padding: 0;
+  color: var(--quiet);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.counterwrap .addall:hover {
+  color: var(--bone);
+}
+
+.counterwrap .addall span {
+  display: inline-block;
+  min-width: 9ch;
+  text-align: right;
+}
+
+/* the counter is real data, so it reads in the mono face */
+.counter {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1;
+  color: var(--dim);
+  pointer-events: none;
+}
+
+/* The tools: bare glyphs at the counter's weight, no tile and no fill behind
+   them. Colour alone carries the state, because 18px in a 22px well has no room
+   for anything else: quiet when off, bone when the pointer is on it or it is. */
+.counterwrap .tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--quiet);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.counterwrap .tool:hover:not(:disabled),
+.counterwrap .tool[aria-pressed="true"] {
+  color: var(--bone);
+}
+
+/* dimmed, not gone: --faint sits too close to the panel and left a hole */
+.counterwrap .tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Find in prompt: a field the width of a tag or two, the same height as the
+   well it sits in, with its hit count in the counter's own mono. */
+.counterwrap .find {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.counterwrap .find input {
+  width: 120px;
+  height: 18px;
+  /* the cut corner takes 6px off the bottom right, so the text clears it */
+  padding: 0 9px 0 5px;
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--panel-lift);
+  border: 1px solid var(--edge-hi);
+  color: var(--bone);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--chamfer-sm)),
+    calc(100% - var(--chamfer-sm)) 100%,
+    0 100%
+  );
+}
+
+.counter[data-over="true"] {
+  color: var(--work);
+}
+
+.promptbox textarea {
+  /* one size for every box, set on .promptbox and read by the backdrop too, so
+     the marks under the text cannot wrap anywhere the text does not */
+  font-size: var(--prompt-font, 15px);
+  padding-bottom: 22px;
+  /* the chunk backdrop below carries the fill, so the text box lets it through */
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+
+/* Where the text encoder cuts the prompt: every second chunk sits a hair
+   lighter than the box it is in, so the boundary reads as a fold in the same
+   surface rather than as a highlight. The layer is a copy of the text with the
+   ink taken out -- it exists only to place those tints under the real one --
+   and it is held over the textarea's content box in JS so both wrap alike. */
+.promptbox .chunks {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--panel-hi);
+  border: 1px solid transparent;
+  padding: 8px 10px 22px;
+  font: inherit;
+  font-size: var(--prompt-font, 15px);
+  line-height: 1.5;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  color: transparent;
+}
+
+.promptbox .chunks span[data-tint="true"] {
+  background: color-mix(in srgb, var(--line) 11%, transparent);
+}
+
+/* A search hit is the same trick one step louder: the accent, thinned right
+   down so it stays a tint under the glyphs rather than a fill over them. The
+   one the Enter key is on is the same tint again at twice the strength, which
+   is enough to pick out without turning into a block of colour. */
+.promptbox .chunks span[data-hit] {
+  background: color-mix(in srgb, var(--work) 16%, transparent);
+}
+
+.promptbox .chunks span[data-current] {
+  background: color-mix(in srgb, var(--work) 34%, transparent);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* the column, not the panel, decides how wide the read can be */
+  min-width: 0;
+  /* full height of the prompt row, so the read has somewhere to live */
+  align-self: stretch;
+}
+
+/* Generate, and Stop & Unload as a square at its right. The pair is one
+   object, so the cut corner moves to the far end of it: the square wears it,
+   and Generate (or the Interrupt and Skip it turns into) is cut square. */
+.runrow {
+  --halt-size: 48px;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.runrow > .generate,
+.runrow > .runsplit {
+  flex: 1;
+  min-width: 0;
+}
+
+.runrow .generate {
+  clip-path: none;
+}
+
+.halt {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--halt-size, 48px);
+  min-height: var(--halt-size, 48px);
+  padding: 0;
+  /* a colour of its own, settable in Settings > Theme; the alert tone until
+     then, the same family as Interrupt */
+  background: var(--halt-bg, var(--alert));
+  color: var(--btn-fg);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--chamfer-md)),
+    calc(100% - var(--chamfer-md)) 100%,
+    0 100%
+  );
+}
+
+.halt:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--halt-bg, var(--alert)) 78%, var(--line));
+}
+
+.halt svg {
+  display: block;
+}
+
+/* the well and the two buttons that act on what it read, left to right. The
+   row is pinned to one control height, so the buttons appearing with a read
+   and leaving with it cannot move anything below them. */
+.toolrow {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: var(--row);
+}
+
+/* small and plain: these sit next to the well, not above the form */
+.toolrow .btn {
+  height: var(--row);
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------
+   saved prompts and LoRA sets: a list under its button on the sub-tab row,
+   laid over whatever is below it, on the raised surface the other lists use,
+   one line per entry.
+   --------------------------------------------------------------------------- */
+.pmenu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 1px);
+  left: 0;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 4px 8px;
+  background: var(--panel-hi);
+  border: 1px solid var(--edge-hi);
+  /* the chamfer at its smallest, with the bottom padding clearing the cut */
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--chamfer-sm)),
+    calc(100% - var(--chamfer-sm)) 100%,
+    0 100%
+  );
+}
+
+.pmhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 8px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+.pmhead .icon-btn,
+.pmlist .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.pmhead .icon-btn[aria-pressed="true"] {
+  color: var(--bone);
+  background: var(--panel-lift);
+  border-color: var(--edge);
+}
+
+.pmedit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 4px 4px;
+}
+
+.pmedit input {
+  height: var(--row);
+  font-size: 13px;
+}
+
+.pmedit textarea {
+  font-size: 13px;
+  resize: vertical;
+  min-height: 70px;
+}
+
+.pmeditacts {
+  display: flex;
+  gap: 4px;
+}
+
+.pmeditacts .btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.pmlist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.pmlist li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 8px;
+}
+
+.pmlist li:hover {
+  background: var(--panel-lift);
+}
+
+.pmname {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pmlist .pmdel {
+  color: var(--quiet);
+}
+
+.pmempty {
+  margin: 2px 8px 0;
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+/* a set's row is itself the button that puts it in the bar */
+.pmpick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+}
+
+.pmcount {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--quiet);
+}
+
+/* what a new set would keep, read back under its name box */
+.pmheld {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+
+/* wildcards: the same list, dropped from the tool row beside the prompt
+   boxes. The wrap is not positioned, so the list hangs from the row itself and
+   lines up with the column's right edge, opening over the prompt boxes rather
+   than off the side of the page. */
+.wcwrap {
+  display: flex;
+}
+
+.pmenu.wcmenu {
+  left: auto;
+  right: 0;
+}
+
+/* the name in full, then as many of its words as fit */
+.wcname {
+  flex: none;
+  max-width: 45%;
+  font-size: 13px;
+  color: var(--bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wcwords {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--quiet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* the card's own seed, blank for random; a number is data, so mono */
+.pmlist .wcseed {
+  flex: none;
+  width: 68px;
+  height: 26px;
+  padding: 0 6px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+}
+
+.pmlist .wcseed::placeholder {
+  color: var(--quiet);
+}
+
+.pmlist li.wcediting {
+  display: block;
+  padding: 4px 0 0;
+}
+
+.pmlist li.wcediting:hover {
+  background: none;
+}
+
+.wcproblem {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--alert);
+}
+
+/* ---------------------------------------------------------------------------
+   image info — the well that takes a file, and what it found
+
+   The well wears the chamfer at its smallest size, so it reads as a container
+   sitting beside the bare Paste mark rather than a second button. Armed (an
+   image is over the prompt row) is a tonal step plus the calm edge: no glow,
+   no lift, nothing moves.
+   --------------------------------------------------------------------------- */
+.dropwell {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--row);
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--dim);
+  background: var(--panel-hi);
+  border: 1px solid var(--edge);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.dropwell:hover,
+.dropwell:focus-visible {
+  color: var(--bone);
+  background: var(--panel-lift);
+  border-color: var(--edge-hi);
+}
+
+.dropwell[data-armed="true"] {
+  color: var(--bone);
+  background: var(--panel-lift);
+  border-color: var(--calm);
+}
+
+.dropwell[data-busy="true"] {
+  color: var(--work);
+}
+
+.dropwell svg {
+  flex: none;
+}
+
+/* ---------------------------------------------------------------------------
+   the read: a plain note in the empty space of the actions column, under the
+   well that opened it. The slot takes whatever height the column has left and
+   has no intrinsic height of its own; the panel inside is absolute, so opening
+   a read never moves the Generate button, the textareas or the gallery below.
+   Taller textareas simply hand it more room.
+   --------------------------------------------------------------------------- */
+.imginfoslot {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.imginfo {
+  position: absolute;
+  inset: 0;
+  min-width: 0;
+  padding: 8px 9px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--panel-hi);
+  border: 1px solid var(--edge-hi);
+}
+
+/* the picture is an identifier, not the subject: a glance at it, with the
+   prompt reading around it */
+.imginfo .thumb {
+  float: left;
+  display: block;
+  width: auto;
+  height: 36px;
+  max-width: 45%;
+  margin: 1px 8px 4px 0;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+}
+
+.imginfo .ptext {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--bone);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.imginfo .neg {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.imginfo .line {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.imginfo .line.gone {
+  color: var(--alert);
+}
+
+.imginfo .empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bone);
+  overflow-wrap: anywhere;
+}
+
+.imginfo .empty .found {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: minmax(360px, 1fr) minmax(400px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .cols {
+    grid-template-columns: 1fr;
+  }
+  .promptrow {
+    grid-template-columns: 1fr;
+  }
+  /* stacked under the prompts there is no leftover height to take, so the slot
+     claims a fixed piece and the read scrolls inside it */
+  .imginfoslot {
+    flex: none;
+    height: 220px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   panels — tonal elevation and a self-coloured edge, never a drawn outline
+   --------------------------------------------------------------------------- */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  padding: 15px 16px;
+}
+
+.panel + .panel {
+  margin-top: 13px;
+}
+
+/* the output panel is the biggest object on the screen, so it carries the
+   chamfer at full size, with padding budgeted so nothing is ever sliced */
+.output {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  padding: 15px 16px calc(15px + var(--chamfer-lg));
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 100%,
+    var(--chamfer-lg) 100%,
+    0 calc(100% - var(--chamfer-lg))
+  );
+}
+
+/* accordion */
+.acc {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+
+.acc + .acc,
+.panel + .acc,
+.acc + .panel {
+  margin-top: 13px;
+}
+
+.acc > .head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.acc > .head:hover {
+  background: var(--panel-hi);
+}
+
+.acc > .head .name {
+  font-size: 14.5px;
+  font-weight: 500;
+  /* the width of the checkbox + its gap on the headers that have one, so a
+     plain header's name starts on the same vertical as "Hires. fix" */
+  padding-left: 23px;
+}
+
+.acc > .head .note {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+/* a refusal has to read as one with the section shut, or the only sign that
+   the plot cannot run is a Generate button that quietly does nothing */
+.acc > .head .note[data-bad="true"] {
+  color: var(--alert);
+}
+
+.acc > .head .caret {
+  color: var(--dim);
+  transition: transform 0.18s var(--ease);
+}
+
+.acc[data-open="true"] > .head .caret {
+  transform: rotate(90deg);
+}
+
+.acc > .body {
+  padding: 2px 14px 15px;
+  border-top: 1px solid var(--edge);
+}
+
+/* ---------------------------------------------------------------------------
+   the script block — three axis rows inside an accordion
+
+   No spacing invented for it: the rows sit on the same 13px stack step the
+   fields above them use, and each axis keeps its name, its type picker, its
+   value box and its fill mark on ONE line, so three axes cost three lines.
+   --------------------------------------------------------------------------- */
+.axes {
+  margin-top: 13px;
+  /* The axis-name column, shared with the refusal's indent so a message still
+     starts under the picker it is about. Narrow enough that "Grouped
+     horizontal" takes two short lines rather than a column of empty space. */
+  --key: 64px;
+}
+
+.axisrow {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* the name's first line sits on the picker's, however the values wrap */
+.axisrow > .axiskey {
+  padding-top: 7px;
+}
+
+.axisrow + .axisrow,
+.axisbad + .axisrow {
+  margin-top: 8px;
+}
+
+/* what the axis is called: which way its values run across the plot */
+.axiskey {
+  flex: none;
+  width: var(--key, 64px);
+  font-size: 12px;
+  line-height: 15px;
+  color: var(--quiet);
+}
+
+.axisrow > select {
+  flex: 0 1 132px;
+  min-width: 84px;
+}
+
+/* A typed value box starts one line tall, the height of every field, and
+   grows a line at a time; the script sets the height, so it never scrolls. */
+.axistext {
+  flex: 1 1 96px;
+  min-height: var(--row);
+  padding: 5px 9px;
+  line-height: 18px;
+  resize: none;
+  overflow: hidden;
+}
+
+.enumwrap {
+  flex: 1 1 96px;
+  min-width: 0;
+}
+
+/* A list axis's box: what is chosen, written out and wrapping like the typed
+   box does, with the caret at the right saying a list hangs under it. */
+.axisvals {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  min-height: var(--row);
+  padding: 3px 3px 3px 4px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--bone);
+  background: var(--panel-hi);
+  border: 1px solid var(--edge);
+  cursor: pointer;
+}
+
+.axisvals:hover {
+  border-color: var(--edge-hi);
+}
+
+.axisvals[data-open="true"] {
+  border-color: var(--bone);
+}
+
+.axischips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* One chosen value: its name and the cross that takes it off, cut on the
+   house corner. The cross brightens to the alert tone, since the press
+   removes. */
+.axischip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px 0 7px;
+  font-size: 12.5px;
+  color: var(--bone);
+  background: var(--panel-lift);
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%);
+}
+
+.axischip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.axischip > svg {
+  flex: none;
+  color: var(--dim);
+}
+
+.axischip:hover > svg,
+.axischip:focus-visible > svg {
+  color: var(--alert);
+}
+
+.axisnone {
+  flex: 1;
+  padding-left: 5px;
+  color: var(--quiet);
+  pointer-events: none;
+}
+
+/* the caret holds the right end of the box, whatever wraps before it */
+.axisopen {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--dim);
+  background: transparent;
+}
+
+.axisopen:hover {
+  color: var(--bone);
+}
+
+.axisopen svg {
+  transform: rotate(90deg);
+}
+
+.axisopen[aria-expanded="true"] svg {
+  transform: rotate(-90deg);
+}
+
+/* The list hangs under the row, as wide as the row less its letter, on the
+   raised surface the other lists use. */
+.enumpick {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 19px;
+  right: 0;
+  padding: 6px;
+  background: var(--panel-hi);
+  border: 1px solid var(--edge-hi);
+}
+
+.enumhead {
+  display: flex;
+  gap: 4px;
+}
+
+.enumhead input {
+  height: 28px;
+  font-size: 13px;
+}
+
+.enumhead button {
+  flex: none;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.enumhead button:hover {
+  color: var(--bone);
+  background: var(--panel-lift);
+}
+
+.enumlist {
+  max-height: 280px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  list-style: none;
+}
+
+.enumlist button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 6px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--dim);
+}
+
+.enumlist button:hover {
+  color: var(--bone);
+  background: var(--panel-lift);
+}
+
+.enumlist button[aria-pressed="true"] {
+  color: var(--bone);
+}
+
+/* the tick is held open on every row so the names line up, and only drawn
+   on the chosen ones */
+.enumlist button > svg {
+  flex: none;
+  visibility: hidden;
+}
+
+.enumlist button[aria-pressed="true"] > svg {
+  visibility: visible;
+}
+
+.enumlist button > span:first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* a folder heads its files and picks them all; its mark is always drawn */
+.enumfolder {
+  margin-top: 4px;
+}
+
+.enumfolder:first-child {
+  margin-top: 0;
+}
+
+.enumfolder button > svg {
+  visibility: visible;
+}
+
+.enumfolder button {
+  font-weight: 600;
+}
+
+.enumcount {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--quiet);
+}
+
+.enumlist li[data-nested] button {
+  padding-left: 20px;
+}
+
+.enumempty {
+  padding: 4px 6px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+/* A list, not a menu: it hangs off the button it belongs to, closes on Escape
+   or a click anywhere else, and every name in it reads as chosen or not the
+   same way the cards do. */
+.lorapick {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 232px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+
+.lorapick > input {
+  height: 26px;
+  font-size: 13px;
+}
+
+.lorapick ul {
+  max-height: 220px;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.lorapick li button {
+  display: block;
+  width: 100%;
+  padding: 3px 4px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--dim);
+}
+
+.lorapick li button:hover {
+  color: var(--bone);
+}
+
+.lorapick li button[aria-pressed="true"] {
+  color: var(--bone);
+  font-weight: 600;
+}
+
+/* The size list borrows that panel. It hangs off a 19px icon button sitting at
+   the left of a heading, so it opens rightwards; the LoRA list's right-edge
+   anchor would push it off the panel. Three to a row under each shape heading,
+   because stacking sixteen pairs would make sixteen lines of one column. */
+.respick {
+  position: relative;
+  display: inline-flex;
+}
+
+.respick > .respanel {
+  left: 0;
+  right: auto;
+  width: 276px;
+}
+
+.resrow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+}
+
+.respanel button {
+  padding: 7px 2px;
+  font-size: 13.5px;
+  color: var(--dim);
+}
+
+.respanel button:hover {
+  color: var(--bone);
+}
+
+.respanel button[aria-pressed="true"] {
+  color: var(--bone);
+  font-weight: 600;
+}
+
+/* Each shape sits under a hairline heading: the same rule the rows elsewhere
+   use to say "and now something else". The first one carries no rule, because
+   the top of the panel is already an edge. */
+.resgroup + .resgroup {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--edge);
+}
+
+.reshead {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--quiet);
+}
+
+/* An axis set to Nothing has nothing to type into: the box goes quiet rather
+   than disappearing, so the three rows never move under the pointer. It still
+   shows what was typed, so it drops to the quietest TEXT tier -- not --faint,
+   which is for marks and rules and cannot carry a word. */
+.axisrow > .axistext:disabled {
+  color: var(--quiet);
+  cursor: default;
+}
+
+/* the refusal sits under its own row, indented to the picker it is about */
+.axisbad {
+  margin: 4px 0 0 calc(var(--key, 64px) + 8px);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--alert);
+}
+
+.axisopts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 13px;
+}
+
+/* the swap pair: the two letters with the swap mark between them */
+.swapface {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+/* the plot's own LoRA weights sit on the same stack step as everything else */
+.axisopts + .field {
+  margin-top: 13px;
+}
+
+/* One free LoRA: its stem, the weight the plot gives it, and the way back to
+   the bar's own number -- which is only there when the two differ, so the
+   column is held open rather than filled with a button that does nothing. */
+.axislora {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px var(--row);
+  align-items: center;
+  gap: 8px;
+}
+
+.axislora + .axislora {
+  margin-top: 6px;
+}
+
+.axisloraname {
+  overflow: hidden;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--bone);
+}
+
+.axisnote {
+  margin: 10px 0 0;
+}
+
+/* the character reference: the same 13px stack step as the rest of the form,
+   and the grid gap is the only space between its blocks */
+.refpanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  margin-top: 13px;
+}
+
+.refpanel > * {
+  margin: 0;
+}
+
+.refbox {
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+}
+
+/* as large as the picture, so a point on it is a point on the image */
+.refpic {
+  position: relative;
+  max-width: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.refpic img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  pointer-events: none;
+}
+
+.refsel {
+  position: absolute;
+  border: 2px solid var(--work);
+  outline: 1px solid var(--ink);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------------------
+   output: progress strip, canvas, gallery
+   --------------------------------------------------------------------------- */
+.progress {
+  margin-bottom: 12px;
+}
+
+.progress .nums {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--dim);
+  margin-bottom: 6px;
+}
+
+.progress .nums b {
+  color: var(--bone);
+  font-weight: 500;
+}
+
+.progress .strip {
+  height: 3px;
+  background: color-mix(in srgb, var(--bone) 8%, transparent);
+}
+
+.progress .strip i {
+  display: block;
+  height: 100%;
+  background: var(--work);
+  transition: width 0.2s linear;
+}
+
+.canvas {
+  position: relative;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  aspect-ratio: 1;
+  /* a plot grid can be many times taller than it is wide; the box takes the
+     picture's own shape but never grows past the screen, and the picture
+     contains itself inside whatever is left */
+  max-height: 80vh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.canvas img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.canvas img[data-open="true"] {
+  cursor: zoom-in;
+}
+
+/* The keyboard's way into the full size view. It lets the pointer through to
+   the picture beneath it, which is what gets clicked and what gets dragged. */
+.canvas button.open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: none;
+  pointer-events: none;
+}
+
+.canvas .empty {
+  font-size: 13.5px;
+  color: var(--dim);
+  text-align: center;
+  padding: 0 24px;
+}
+
+.gallery {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.gallery button {
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  /* the arrow keys scroll the selected thumbnail into view: it stops the
+     same 6px off the edge that the thumbnails keep from each other, rather
+     than flush against it. This is scroll alignment, not layout. */
+  scroll-margin: 6px;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.gallery button img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gallery button[aria-current="true"],
+.history button[aria-current="true"] {
+  border-color: var(--bone);
+}
+
+/* earlier images: one row under the gallery, newest first, one thumbnail per
+   image and no grouping by job. Vertical wheel over it scrolls sideways; see
+   wheelStrip in output.tsx. */
+.history {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  /* the strip still offers its whole content width to the column it sits in,
+     which widens the page on a narrow screen: zero width with a 100% floor
+     keeps it inside the column and scrolling on its own */
+  width: 0;
+  min-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.history button {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  padding: 0;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.history button img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.history button:hover {
+  border-color: var(--edge-hi);
+}
+
+.gallery button:hover {
+  border-color: var(--edge-hi);
+}
+
+.infotext {
+  margin: 12px 0 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 176px;
+  overflow: auto;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  padding: 10px 12px;
+}
+
+.outbar {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+/* Info and Log under the preview: the same tab language as the sub-tab row,
+   the open one on the panel surface with the small chamfer. Clear sits at the
+   far end, on the Log tab only. */
+.infolog {
+  margin-top: 12px;
+}
+
+.infotabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.infotabs button {
+  padding: 5px 12px;
+  font-size: 13px;
+  color: var(--dim);
+  background: transparent;
+}
+
+.infotabs button:hover:not(:disabled) {
+  color: var(--bone);
+}
+
+.infotabs button[aria-selected="true"] {
+  color: var(--bone);
+  font-weight: 600;
+  background: var(--ink);
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+}
+
+.infotabs .logclear {
+  margin-left: auto;
+  padding: 5px 8px;
+}
+
+.infolog .infotext {
+  margin-top: 0;
+}
+
+/* One row per job, in the same mono as the infotext above it. The columns
+   share one grid, so the figures line up from row to row. */
+.genlog {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--dim);
+  max-height: 176px;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  padding: 6px 12px;
+}
+
+.logrow {
+  display: grid;
+  grid-template-columns: 1.1fr 0.8fr 0.9fr 1fr;
+  gap: 12px;
+}
+
+.logrow span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logrow:not(.loghead) {
+  color: var(--bone);
+}
+
+.loghead {
+  position: sticky;
+  top: -6px;
+  background: var(--ink);
+  color: var(--quiet);
+  padding-top: 0;
+}
+
+.logempty {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--dim);
+  background: var(--ink);
+  border: 1px solid var(--edge);
+}
+
+/* A Save control swaps its label for what the save reported, so the label
+   holds the width of the longest thing it can say and the row never shifts
+   under the pointer that is still on the button. */
+.saylabel {
+  display: inline-block;
+  min-width: 92px;
+  text-align: left;
+}
+
+.saylabel.wide {
+  min-width: 132px;
+}
+
+/* ---------------------------------------------------------------------------
+   extra networks
+   --------------------------------------------------------------------------- */
+/* The sheet the LORA button drops: fixed to the window rather than hung off
+   the button, because a folder column and a list of names need most of the
+   width and the row the button sits on has none to give. Its top is set in
+   script, from where the button actually is. */
+.netpop {
+  position: fixed;
+  z-index: 60;
+  left: 12px;
+  width: calc(100vw - 24px);
+  max-height: 72vh;
+  display: flex;
+  padding: 10px 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--edge-hi);
+  /* a tight drop, straight down: enough to say the sheet is over the page */
+  box-shadow: 0 2px 0 var(--scrim-color);
+  /* the chamfer at its smallest, with the bottom padding clearing the cut */
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--chamfer-sm)),
+    calc(100% - var(--chamfer-sm)) 100%,
+    0 100%
+  );
+}
+
+.netbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.netbar .search {
+  flex: 1 1 180px;
+  max-width: 280px;
+}
+
+/* what a click does, said once at the end of the bar rather than on a row */
+.netbar .hint {
+  margin-left: auto;
+}
+
+.netbar select {
+  width: auto;
+  min-width: 132px;
+}
+
+/* a checkpoint's name can be long; the select holds it to one size and the
+   list it opens shows it whole */
+.netbar .basepick {
+  width: 210px;
+}
+
+/* The weight a card click writes, kept on the bar's own row: the number is
+   short, so the box is too, and the word sits beside it rather than above. */
+.netweight {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.netweight input {
+  width: 74px;
+}
+
+/* The folder column and the list. The column takes only the width its names
+   need, up to a ceiling, and gives everything else back to the rows. Each
+   side scrolls on its own, so the sheet's height is the sheet's height. */
+.netpane {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.foldercol {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 164px;
+  max-width: 230px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 4px 6px 8px 2px;
+  background: var(--panel-hi);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+.netmain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.folderrow {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+
+/* Whose child this row is, drawn rather than left to the indent alone: a
+   hairline down from the row above and a stub across to the name, both with
+   a rounded cap so the ends do not read as ticks. */
+.fguide {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 11px;
+  background: var(--edge-hi);
+  border-radius: 1px;
+}
+
+.fguide::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 5px;
+  height: 1px;
+  background: var(--edge-hi);
+  border-radius: 1px;
+}
+
+/* The disclosure is a bare chevron in a fixed gutter, so every name in the
+   column starts on the same vertical line whether or not it has children. */
+.folderrow .twist {
+  flex: none;
+  width: 15px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--dim);
+}
+
+.folderrow button.twist:hover {
+  color: var(--bone);
+}
+
+.folderrow .twist svg {
+  transition: transform 0.18s var(--ease);
+}
+
+.folderrow button.twist[data-open="true"] svg {
+  transform: rotate(90deg);
+}
+
+/* 22px rows: a shelf of folders is read down, not across, so the column fits
+   as many as it can at a size that is still comfortably readable. */
+.folderrow .fname {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  height: 22px;
+  padding: 0 7px;
+  font-size: 13px;
+  color: var(--bone);
+  background: transparent;
+}
+
+/* How deep the row is, in tone: the shelves you named read first, and each
+   step down the tree steps back a tier. */
+.folderrow .fname[data-depth="2"] {
+  color: var(--dim);
+}
+
+.folderrow .fname[data-depth="3"] {
+  color: var(--quiet);
+}
+
+.folderrow .fname:hover {
+  color: var(--bone);
+  background: var(--panel-lift);
+}
+
+/* the folder in view is a tonal block the width of the column, not a pill */
+.folderrow .fname[aria-current="true"] {
+  color: var(--bone);
+  font-weight: 600;
+  background: var(--panel);
+}
+
+/* The second shelf, rolled up by default: a heading at row height, the same
+   chevron the folders use, and no surface of its own. */
+.tisection {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin-top: 6px;
+  padding: 0 7px 0 2px;
+  font-size: 13px;
+  color: var(--dim);
+  background: transparent;
+}
+
+.tisection:hover {
+  color: var(--bone);
+}
+
+.tisection svg {
+  flex: none;
+  transition: transform 0.18s var(--ease);
+}
+
+.tisection[data-open="true"] svg {
+  transform: rotate(90deg);
+}
+
+.folderrow .fname .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the count is a number, not a badge: quiet, right-aligned, tabular */
+.folderrow .fname .count {
+  margin-left: auto;
+  color: var(--quiet);
+  font-weight: 400;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the phone's stand-in for the column; the column's stand-in nowhere else */
+.folderpick {
+  display: none;
+}
+
+/* The folders changed last, above the LoRAs used last: one line of three. */
+.newfolders {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.newfolders button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--bone);
+  background: var(--panel-hi);
+  transition: background-color 0.15s ease;
+}
+
+.newfolders button:hover {
+  background: var(--panel-lift);
+}
+
+.newfolders svg {
+  flex: none;
+  color: var(--dim);
+}
+
+.newfolders .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.newfolders .date {
+  flex: none;
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* One row per file, which is what a long shelf of names wants: the name
+   first, what it was made for under it, and a picture at the end small
+   enough that fifteen rows still fit. */
+.netlist {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* The row is the box; the pick button inside it is the click target, so the
+   default-weight buttons beside it are not buttons inside a button. */
+.netrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  background: transparent;
+  border-bottom: 1px solid var(--edge);
+  transition: background-color 0.15s ease;
+}
+
+.netrow:hover {
+  background: var(--panel-hi);
+}
+
+.netrow[data-on="true"] {
+  background: var(--panel-lift);
+}
+
+.netpick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 4px 3px 10px;
+  text-align: left;
+  background: transparent;
+}
+
+/* the file's own default weight, and the two ways to change it */
+.netdef {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+}
+
+.netdefval {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.netname {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.netname .stem {
+  font-size: 13.5px;
+  color: var(--bone);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The family, in the quiet tier under the name. The line is held open when
+   nothing is known about the file, so a row is a row whatever it says. */
+.netname .meta {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 16px;
+  min-height: 16px;
+  color: var(--dim);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.netpic {
+  flex: none;
+  width: var(--thumb, 44px);
+  height: var(--thumb, 44px);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--ink);
+}
+
+.netpic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* a file with no preview gets its initials set as real type, not a gradient
+   circle: centred both ways, and proven so by the grid above */
+.netpic span {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--quiet);
+  letter-spacing: 0.06em;
+  padding-left: 0.06em;
+}
+
+/* Medium and large thumbnails want a wrapping grid of cards, not one tall
+   column: the picture on top at its full size, the name under it, and the
+   default-weight buttons last. Each card wears the chamfer at its smallest. */
+.netlist[data-thumb="m"],
+.netlist[data-thumb="l"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--thumb) + 14px), 1fr));
+  gap: 8px;
+  align-content: start;
+  padding-bottom: 6px;
+}
+
+.netlist[data-thumb="m"] .netrow,
+.netlist[data-thumb="l"] .netrow {
+  flex-direction: column;
+  align-items: stretch;
+  border-bottom: 0;
+  background: var(--panel-hi);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+.netlist[data-thumb="m"] .netrow:hover,
+.netlist[data-thumb="l"] .netrow:hover,
+.netlist[data-thumb="m"] .netrow[data-on="true"],
+.netlist[data-thumb="l"] .netrow[data-on="true"] {
+  background: var(--panel-lift);
+}
+
+.netlist[data-thumb="m"] .netpick,
+.netlist[data-thumb="l"] .netpick {
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 7px 6px;
+}
+
+.netlist[data-thumb="m"] .netpic,
+.netlist[data-thumb="l"] .netpic {
+  order: -1;
+}
+
+.netlist[data-thumb="m"] .netname,
+.netlist[data-thumb="l"] .netname {
+  align-self: stretch;
+  flex: none;
+}
+
+/* the lit edge of a card sits along its top, since its left is the picture */
+.netlist[data-thumb="m"] .netrow .on,
+.netlist[data-thumb="l"] .netrow .on {
+  width: 100%;
+  height: 3px;
+}
+
+.netlist[data-thumb="m"] .netdef,
+.netlist[data-thumb="l"] .netdef {
+  flex-wrap: wrap;
+  padding: 0 7px 7px;
+}
+
+/* the S / M / L choice keeps its three buttons on one line, at the bar's
+   own height */
+.netbar .thumbseg {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.netbar .thumbseg .btn {
+  flex: none;
+  min-width: 30px;
+  padding: 0 8px;
+}
+
+/* The enlarged picture under the pointer: fixed to the window, above the
+   sheet, never taking the pointer. A plain edge, no shadow and no motion. */
+.netzoom {
+  position: fixed;
+  z-index: 70;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  background: var(--ink);
+  outline: 1px solid var(--edge-hi);
+  outline-offset: -1px;
+}
+
+/* the lit edge of a file the job is carrying, at the row's left */
+.netrow .on {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 100%;
+  background: var(--calm);
+}
+
+
+.empty-note {
+  padding: 26px 4px;
+  font-size: 14px;
+  color: var(--dim);
+  line-height: 1.6;
+}
+
+/* ---------------------------------------------------------------------------
+   settings
+   --------------------------------------------------------------------------- */
+.settings {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .settings {
+    grid-template-columns: 1fr;
+  }
+}
+
+.seclist {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.seclist button {
+  text-align: left;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: var(--dim);
+  background: transparent;
+}
+
+.seclist button:hover {
+  color: var(--bone);
+  background: var(--panel);
+}
+
+.seclist button[aria-current="true"] {
+  color: var(--bone);
+  font-weight: 600;
+  background: var(--panel);
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+}
+
+/* Without a ceiling the label sits hard left and its control hard right with
+   a dead gulf between them; the pair has to read as one row. */
+.settings .panel {
+  max-width: 780px;
+}
+
+/* The section names itself and keeps its own action on the same line, both
+   held to the panel's existing margins. Space separates it from the rows; the
+   first row's hairline is suppressed so no extra line is drawn under it. */
+.panelhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 13px;
+}
+
+.panelhead + .setrow {
+  border-top: 0;
+}
+
+.setrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 16px;
+  align-items: start;
+  padding: 11px 0;
+  border-top: 1px solid var(--edge);
+}
+
+.setrow:first-child {
+  border-top: 0;
+}
+
+@media (max-width: 620px) {
+  .setrow {
+    grid-template-columns: 1fr;
+  }
+}
+
+.setrow .key {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--quiet);
+  margin-top: 3px;
+  word-break: break-all;
+}
+
+.setrow .changed {
+  color: var(--work);
+}
+
+.applybar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+/* ---------------------------------------------------------------------------
+   the theme editor
+
+   Eighteen rows on one grid, so label, swatch, hex and ratio line up down the
+   whole block whatever the group. The sample sits beside them and sticks while
+   they scroll; under 560px it moves above, because a column 220px wide is not
+   a preview. No tiles, no lift, no glow: the swatch IS the colour, ringed with
+   the same hairline every other control carries.
+   --------------------------------------------------------------------------- */
+.themed {
+  padding-bottom: 14px;
+}
+
+.themed-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.themed-bar select {
+  width: auto;
+  min-width: 150px;
+  flex: 0 1 auto;
+}
+
+.themed-bar input {
+  width: auto;
+  flex: 0 1 130px;
+  min-width: 90px;
+}
+
+.btn-ico {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* An inline confirm, in the row it belongs to: no dialog, nothing covered. */
+.themed-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: -4px 0 12px;
+  padding: 7px 10px;
+  background: var(--panel-hi);
+  border: 1px solid var(--edge);
+  font-size: 13.5px;
+  color: var(--dim);
+}
+
+.themed-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 18px;
+  align-items: start;
+}
+
+.themed-groups {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The same tier every other label in the app wears: no tracked-out caps
+   costume for six headings that are just names. */
+.themed-gname {
+  font-size: 13px;
+  color: var(--quiet);
+  margin-bottom: 5px;
+}
+
+.themed-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--row) 84px 52px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.themed-name {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The native picker, stripped to the square of colour it is showing. */
+.themed-swatch {
+  appearance: none;
+  -webkit-appearance: none;
+  width: var(--row);
+  height: var(--row);
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.themed-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.themed-swatch::-webkit-color-swatch,
+.themed-swatch::-moz-color-swatch {
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 1px var(--edge-hi);
+}
+
+.themed-hex {
+  font-size: 13px;
+  padding: 0 7px;
+  text-transform: lowercase;
+}
+
+.themed-hex[data-bad="true"] {
+  border-color: var(--alert);
+  color: var(--alert);
+}
+
+.themed-ratio {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--quiet);
+  text-align: right;
+}
+
+.themed-ratio[data-bad="true"] {
+  color: var(--alert);
+}
+
+/* Give an optional token back to the CSS. It stands in the ratio's slot, so the
+   rows stay one grid, and reads dead while there is nothing to give back. */
+.themed-unset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--quiet);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.themed-unset:hover:not(:disabled) {
+  color: var(--bone);
+}
+
+.themed-unset:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+/* the sample */
+/* Second in the grid, first in the DOM only so the small-screen order puts it
+   above the rows without a reversed column. */
+.themed-sample {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: 12px;
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+
+.themed-sample [data-lit="true"] {
+  outline: 1px solid var(--bone);
+  outline-offset: 2px;
+}
+
+.themed-surfaces {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  height: 22px;
+}
+
+.themed-surfaces i {
+  display: block;
+  height: 100%;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.themed-line {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+
+.themed-dim {
+  color: var(--dim);
+}
+
+.themed-quiet {
+  color: var(--quiet);
+}
+
+.themed-select {
+  background: color-mix(in srgb, var(--select) 30%, transparent);
+}
+
+.themed-rule {
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--faint);
+}
+
+.themed-sample .field {
+  margin: 0;
+}
+
+.themed-check {
+  font-size: 13.5px;
+}
+
+.themed-sample .generate {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+.themed-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.themed-ok {
+  color: var(--calm);
+}
+
+.themed-bad {
+  color: var(--alert);
+}
+
+.themed-swatches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  height: 20px;
+}
+
+.themed-swatches i {
+  display: block;
+  height: 100%;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+/* The backdrop, shown over the lightest surface so its opacity is legible. */
+.themed-scrim {
+  background:
+    linear-gradient(var(--scrim), var(--scrim)),
+    var(--bone);
+}
+
+@media (max-width: 560px) {
+  .themed-body {
+    grid-template-columns: 1fr;
+  }
+
+  .themed-groups,
+  .themed-sample {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .themed-sample {
+    position: static;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   the lightbox
+   --------------------------------------------------------------------------- */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--scrim);
+  display: grid;
+  place-items: center;
+  padding: 28px;
+}
+
+.lightbox img {
+  /* fitted inside the frame, never enlarged past its own size at zoom 1 */
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+  /* the zoom is a transform on the picture, anchored at its own top-left so
+     the pan offset the maths hands over is the offset that gets used */
+  transform-origin: 0 0;
+}
+
+/* A press-and-drag over the picture pans or drags it, never selects it. */
+.lightbox {
+  display: grid;
+  place-items: center;
+  gap: 12px;
+  user-select: none;
+}
+
+/* The frame is the window less the scrim's padding and the caption line, and
+   the picture is centred in it. A zoomed picture grows out to these edges, so
+   zooming in shows more of the window, not a crop the shape of the fit. */
+.lightbox .lbframe {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(100vw - 56px);
+  height: calc(100vh - 88px);
+  overflow: hidden;
+}
+
+.lightbox .lbframe[data-zoomed="true"] {
+  cursor: grab;
+}
+
+.lightbox .lbframe[data-zoomed="true"]:active {
+  cursor: grabbing;
+}
+
+.lightbox .cap {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--dim);
+}
+
+/* Save and Save all, over the picture's top-left corner: they sit outside the
+   zoom transform, so they stay put and stay the same size as it changes. */
+/* A toolbar strip above the picture: the frame gives up its height. */
+.lightbox .lbbar {
+  justify-self: stretch;
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.lightbox.withbar .lbframe {
+  height: calc(100vh - 110px - var(--row));
+}
+
+.lightbox .lbtools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  gap: 8px;
+}
+
+/* Translucent over whatever the picture happens to be, in the house cut. The
+   pointer changes the tone and nothing else: no lift, no halo. Sized to be hit
+   without aiming: it is the one thing you came to the full size view to do. */
+.lightbox .lbbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  height: 40px;
+  padding: 0 18px 0 14px;
+  color: var(--bone);
+  background: color-mix(in srgb, var(--ink) 72%, transparent);
+  border: 1px solid var(--edge);
+  cursor: pointer;
+  white-space: nowrap;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.lightbox .lbbtn svg {
+  flex: none;
+}
+
+/* Close, in the window's top-right corner, outside the zoom like the tools.
+   Square, the glyph alone. */
+.lightbox .lbclose {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* the label is swapped for the result in place, so the slot is as wide as the
+   longest thing it will say at this size and the button never changes width */
+.lightbox .lbbtn .saylabel {
+  min-width: 108px;
+}
+
+.lightbox .lbbtn .saylabel.wide {
+  min-width: 160px;
+}
+
+.lightbox .lbbtn:hover {
+  color: var(--btn-bg);
+  background: color-mix(in srgb, var(--ink) 82%, transparent);
+}
+
+/* ---------------------------------------------------------------------------
+   notices
+   --------------------------------------------------------------------------- */
+/* The toast rides at the right end of the tab strip, in flow: it is on
+   screen on every tab, it shifts nothing when it appears (the strip is
+   taller than it is), and it can never land on a control. One line, with
+   the full text on hover. */
+.notice {
+  margin-left: auto;
+  align-self: center;
+  min-width: 0;
+  max-width: min(48%, 520px);
+  padding: 5px 12px 6px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--panel-lift);
+  border: 1px solid var(--edge-hi);
+  border-left: 2px solid var(--dim);
+}
+
+.notice[data-tone="warn"] {
+  border-left-color: var(--work);
+}
+
+.notice[data-tone="error"] {
+  border-left-color: var(--alert);
+}
+
+.banner {
+  margin-bottom: 14px;
+  padding: 9px 13px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--bone);
+  background: var(--panel);
+  border-left: 2px solid var(--alert);
+}
+
+.offline {
+  color: var(--work);
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------
+   segmented choice — three or four words that would otherwise hide inside a
+   select. Built from the tool button, so the pressed state is the one the eye
+   already knows from the tool rows; it wraps rather than scrolls.
+   --------------------------------------------------------------------------- */
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.seg .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seg .btn[aria-pressed="true"] {
+  color: var(--bone);
+  font-weight: 600;
+  background: var(--panel-lift);
+  border-color: var(--edge-hi);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   img2img — the subject of the job, above the form that acts on it
+   --------------------------------------------------------------------------- */
+.i2i {
+  margin-bottom: 13px;
+}
+
+.i2i > .subtabs {
+  margin-bottom: 12px;
+}
+
+/* the empty state: one well at the width of the column, so the thing you are
+   asked for is the size of the thing that will fill it */
+.srcwell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 210px;
+  padding: 24px 20px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--dim);
+  background: var(--panel);
+  border: 1px dashed var(--edge-hi);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.srcwell:hover,
+.srcwell:focus-visible {
+  color: var(--bone);
+  background: var(--panel-hi);
+  border-color: var(--calm);
+}
+
+.srcwell svg {
+  flex: none;
+  color: var(--quiet);
+}
+
+/* the picture: column width, one fixed height, the image fitted inside. A
+   fixed box means the mask never jumps when the picture is replaced. */
+.srcbox {
+  position: relative;
+  width: 100%;
+  height: 420px;
+  overflow: hidden;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  touch-action: none;
+}
+
+.srcbox canvas {
+  display: block;
+  cursor: default;
+}
+
+/* Inpaint over the whole window: the picture takes every pixel the tool row
+   does not need. Under the lightbox and the menus, over everything else. */
+.srcstage[data-full="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 12px;
+  background: var(--panel);
+}
+
+.srcstage[data-full="true"] .srcbox {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.srcstage[data-full="true"] .maskbar {
+  flex: none;
+}
+
+/* A cut corner on anything above it would cut the full window view too. */
+:has(.srcstage[data-full="true"]) {
+  clip-path: none;
+}
+
+.srcbox[data-paint="true"] canvas {
+  cursor: none;
+}
+
+/* Box and Wand have no footprint for the ring to stand in for, so they keep a
+   crosshair. The pan rule below is as specific and comes after, so holding
+   Space still shows the hand. */
+.srcbox[data-tool="box"] canvas,
+.srcbox[data-tool="wand"] canvas {
+  cursor: crosshair;
+}
+
+.srcbox[data-pan="true"] canvas {
+  cursor: grab;
+}
+
+/* the brush footprint, at the size it will actually paint */
+.brushring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+  border: 1px solid var(--bone);
+  border-radius: 50%;
+  /* A light ring between two dark ones, rather than an inverted single line:
+     difference blending made the ring vanish over every mid grey, which is most
+     of a photograph. Two outlines read on anything. */
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.75),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.75);
+}
+
+.srcclear {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12.5px;
+}
+
+.srcmeta {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  font-size: 12.5px;
+  color: var(--dim);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Extras and PNG Info — a picture you look at rather than paint on, so the
+   same box with a plain <img> fitted inside it instead of a canvas.
+   --------------------------------------------------------------------------- */
+.srcbox.srcstill img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* PNG Info gives the picture more room: it is the subject of the tab, and
+   the parameters it carries are read in the other column. */
+.srcbox.pngstill {
+  height: 520px;
+}
+
+/* the one action Extras has, at the width of the column it acts on */
+.extrasrun {
+  margin-top: 12px;
+}
+
+/* the parameters box: the same note the prompt row shows, but it sits in the
+   flow here rather than filling a slot, and the text is there to be copied */
+.pnginfo .imginfo.pngbox {
+  position: static;
+  min-height: 240px;
+  max-height: 60vh;
+  user-select: text;
+}
+
+.pnginfo .outbar {
+  margin-top: 12px;
+}
+
+/* the row under the picture: the three tools, the tool's knob, then the verbs */
+.maskbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* the tool switch keeps its words, the way the Sketch tab's does */
+.maskbar .masktools {
+  flex: 0 0 auto;
+}
+
+.maskbar .masktools .btn {
+  flex: 0 0 auto;
+}
+
+.maskbar .brush {
+  flex: 1 1 210px;
+  min-width: 0;
+  /* the slot the tool's one knob sits in: a label line over a control row.
+     The box has no knob, and a row that changed height with the tool would
+     push everything under it about, so the slot holds its own height. */
+  min-height: calc(var(--row) + 20px);
+}
+
+.maskbar .brush .field + .field,
+.maskbar .brush .field {
+  margin-top: 0;
+}
+
+.maskbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.maskbar .hint {
+  flex: 1 1 100%;
+}
+
+@media (max-width: 560px) {
+  /* Five tabs do not fit a phone at the desktop's tab padding. Tighten the
+     padding first, and let the strip wrap rather than push Settings off the
+     edge: a row that scrolls sideways hides the tab you cannot see. */
+  .tabs {
+    flex-wrap: wrap;
+    padding: 0 12px;
+  }
+
+  .tabs button {
+    /* at the larger label size 9px of side padding pushes Settings onto a
+       second row; 7px keeps all five on one strip without new space. */
+    padding: 9px 7px 8px;
+  }
+
+  /* The tabs and the preset menu cannot share a phone's width, so the menu
+     and the Settings mark take the row under them, at the right, rather than
+     squeezing the tabs into a scroller. */
+  .tabtail,
+  .notice + .tabtail {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+    padding-bottom: 4px;
+  }
+
+  /* Two sub-tabs and a list of files cannot share a phone's width either, so
+     the bar takes the row under them whole, at the same compact height. */
+  .lorabar {
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-left: 0;
+    padding-bottom: 6px;
+  }
+
+  .tabs .presets .preset-pick {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .tabs .presets .preset-name {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  .srcbox {
+    height: 300px;
+  }
+  /* PNG Info keeps the larger picture, but not 520px of a phone screen */
+  .srcbox.pngstill {
+    height: 360px;
+  }
+
+  /* Two columns of slider-plus-number do fit a desktop column; on a phone the
+     range track is reduced to a stub, so the pair stacks. The grid's own row
+     gap already spaces them, so nothing else has to change. */
+  .grid2 {
+    grid-template-columns: 1fr;
+  }
+
+  /* the sheet takes the whole width it can get, and the chamfer with it */
+  .netpop {
+    left: 0;
+    width: 100vw;
+    padding: 8px 10px 14px;
+  }
+
+  /* No room beside the rows for a column of folders, so both trees are
+     offered as one select above them and the list takes the full width. */
+  .netpane {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .foldercol {
+    display: none;
+  }
+
+  .newfolders {
+    grid-template-columns: 1fr;
+  }
+
+  .folderpick {
+    display: block;
+    width: 100%;
+    margin-bottom: 10px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   tag completion
+
+   The same panel the LoRA and size pickers use, moved to the caret instead of
+   hanging off a button: one surface a step off the box, a hairline in the line
+   colour, no shadow and no glow. Rows are 20px so five of them clear a
+   three-row prompt box, and every row is three columns -- a 2px category mark,
+   the name, the count -- so the numbers line up down the right edge whatever
+   the names do. The category marks are tonal steps off the panel, not pops.
+   --------------------------------------------------------------------------- */
+.tagpop {
+  position: absolute;
+  z-index: 6;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--edge-hi);
+}
+
+/* the hires boxes have no wrapper of their own to hang the popup off */
+.tcanchor {
+  position: relative;
+}
+
+.tagrow {
+  display: grid;
+  grid-template-columns: 2px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 20px;
+  padding: 0 4px;
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--dim);
+}
+
+.tagrow:hover,
+.tagrow[aria-selected="true"] {
+  background: var(--panel-hi);
+  color: var(--bone);
+}
+
+/* the matched head, a shade brighter than the rest of the name */
+.tagrow b {
+  font-weight: 600;
+  color: var(--bone);
+}
+
+.tagname {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* "alias -> name", and the right-hand side of a replacement */
+.tagalias {
+  color: var(--quiet);
+}
+
+.tagcount {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--quiet);
+}
+
+/* A 2px bar, full row height: the category is a tonal mark, never a chip.
+   0 general, 1 artist, 3 copyright, 4 character, 5 species/meta, 7 meta,
+   8 lore -- danbooru's numbers, which e621 mostly shares. */
+.tagmark {
+  height: 12px;
+  background: var(--faint);
+}
+
+.tagmark[data-cat="1"] {
+  background: var(--work);
+}
+
+.tagmark[data-cat="3"] {
+  background: var(--panel-lift);
+}
+
+.tagmark[data-cat="4"] {
+  background: var(--calm);
+}
+
+.tagmark[data-cat="5"],
+.tagmark[data-cat="7"] {
+  background: var(--alert);
+}
+
+.tagmark[data-cat="8"] {
+  background: var(--quiet);
+}
+
+/* A row of the user's own is marked by its bar, not by a badge. */
+.tagmark[data-src="user"],
+.tagmark[data-src="chant"] {
+  background: var(--bone);
+}
+
+.tagmark[data-src="dict"] {
+  background: transparent;
+}
+
+/* the quick-add row: the one row that is an action, so it says so in words */
+.tagadd {
+  display: block;
+  color: var(--quiet);
+}
+
+.tagadd:hover,
+.tagadd[aria-selected="true"] {
+  color: var(--bone);
+}
+
+/* ---------------------------------------------------------------------------
+   my tags, in the tag autocomplete section
+
+   A data file, so it is edited in the mono face, and the parse errors sit
+   under it as lines rather than as a dialog.
+   --------------------------------------------------------------------------- */
+.mytags {
+  padding: 11px 0;
+  border-top: 1px solid var(--edge);
+}
+
+.mytags textarea {
+  min-height: 132px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.mytags .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.mytags .bad {
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--alert);
+}
+
+.mytagswrap {
+  position: relative;
+  display: inline-flex;
+}
+
+/* the panel lives inside one box's tool row, a stacking context of its own;
+   lift that row while it is open so the next box's tools stay under it */
+.counterwrap:has(.mytagspanel) {
+  z-index: 13;
+}
+
+.mytagspanel {
+  position: absolute;
+  z-index: 12;
+  right: 0;
+  top: calc(100% + 5px);
+  width: min(560px, calc(100vw - 28px));
+  max-height: 65vh;
+  overflow: auto;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  color: var(--bone);
+  text-align: left;
+  clip-path: polygon(0 0, calc(100% - var(--chamfer-sm)) 0, 100% var(--chamfer-sm), 100% 100%, 0 100%);
+}
+
+.mytagspanel .mytags {
+  padding: 0;
+  border: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Sketch: a row of actions and a strip of tools, then the sheet with the
+   layers beside it.
+
+   The tab has no form and no gallery, so the sheet takes the page's whole
+   width and the controls take two rows over it. Everything in them is a
+   control already at home elsewhere in this interface: the segmented tool
+   group, the slider-plus-number pair, the tool button and the size list. The
+   only new marks are the colour swatch and the picker it opens, and the two
+   gradients in there are the control itself rather than decoration.
+   --------------------------------------------------------------------------- */
+.skbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 10px;
+}
+
+/* four words, at their own width: the group never stretches to fill a row */
+.skbar .sktools {
+  flex: 0 0 auto;
+}
+
+.skbar .sktools .btn {
+  flex: 0 0 auto;
+}
+
+/* the texture brush's tip, shown as it will stamp, beside its Sample toggle;
+   the tip is a circle on its own, so it sits bare on the strip */
+.sktip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sktip canvas {
+  display: block;
+}
+
+.sktip .btn {
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.sktip .btn[aria-pressed="true"] {
+  color: var(--bone);
+  background: var(--panel-lift);
+  border-color: var(--edge-hi);
+}
+
+/* three compact pairs, sharing whatever the row has left */
+.skknobs {
+  flex: 1 1 420px;
+  min-width: 300px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.skknobs .field,
+.skknobs .field + .field {
+  margin-top: 0;
+}
+
+/* the number box is just wide enough for -0.75 and 0.05, with no spinner to
+   take the room (the arrow keys and the wheel still step it) */
+.skknobs .slider,
+.skpane .slider {
+  grid-template-columns: 1fr 50px;
+  gap: 5px;
+}
+
+.skknobs input[type="number"],
+.skpane input[type="number"] {
+  padding: 0 4px;
+  font-size: 13px;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.skknobs input[type="number"]::-webkit-inner-spin-button,
+.skknobs input[type="number"]::-webkit-outer-spin-button,
+.skpane input[type="number"]::-webkit-inner-spin-button,
+.skpane input[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.skacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.skacts .btn {
+  padding: 0 9px;
+  font-size: 13px;
+}
+
+/* the action row: where the sheet comes from, what undoes it, where it goes.
+   A wider gap, not a rule, between those three. */
+.skrow {
+  margin-bottom: 8px;
+}
+
+.skgap {
+  width: 10px;
+  flex: none;
+}
+
+/* the sheet takes the whole stage; the layers and the reference float over
+   its top right corner. The column itself takes no clicks, so a stroke can
+   start anywhere the panels are not. */
+.skstage {
+  position: relative;
+}
+
+.skside {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  width: 168px;
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.skside > * {
+  pointer-events: auto;
+}
+
+.skpane {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 4px 5px 5px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+/* a title and its icon buttons on one line; the cut corner is over the
+   padding, never over the last button */
+.skhead {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 2px;
+}
+
+.skhead .label {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.skhead .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+/* top layer first, the way the stack is seen */
+.sklist {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 160px;
+  overflow-y: auto;
+  position: relative;
+}
+
+/* where a dragged layer would land: a bar across the list, no glow */
+.skdrop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--work);
+  pointer-events: none;
+}
+
+.sklayer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 22px;
+  padding: 0 5px;
+  font-size: 12px;
+  color: var(--dim);
+  text-align: left;
+  touch-action: none;
+}
+
+.sklayer[data-lift="true"] {
+  background: var(--panel-lift);
+  border-color: var(--edge-hi);
+}
+
+.sklayer[aria-pressed="true"] {
+  color: var(--bone);
+  font-weight: 600;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+.sklayer .skname {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sklayer .mono {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--quiet);
+}
+
+.sklayer[aria-pressed="true"] .mono {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+.skpane .field,
+.skpane .field + .field {
+  margin-top: 0;
+}
+
+.skpane .slider {
+  grid-template-columns: 1fr 56px;
+  gap: 7px;
+}
+
+/* the reference takes whatever height the column has left */
+.skref {
+  flex: 1 1 auto;
+}
+
+.skref img {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 60px;
+  max-height: 150px;
+  object-fit: contain;
+  background: var(--ink);
+  cursor: default;
+  user-select: none;
+}
+
+.skref img[data-pick="true"],
+.sketch:has(.skbox[data-eye="true"]) .skref img {
+  cursor: crosshair;
+}
+
+/* The one call to action on the sheet: a waiting fill is not on the drawing
+   until this, or Enter, puts it there. The page draws it; no export sees it. */
+.skconfirm {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--alert);
+  border-color: var(--alert);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+.skconfirm:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--alert);
+  border-color: var(--bone);
+}
+
+/* The whole screen (Tab): the sheet fills it and the two rows lie over its
+   top, on the panel colour so they stay readable over any drawing. */
+.sketch[data-full="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: var(--ink);
+}
+
+.sketch[data-full="true"] .skchrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  padding: 8px 12px 0;
+  background: var(--panel);
+  border-bottom: 1px solid var(--edge);
+}
+
+.sketch[data-full="true"] .skstage {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.sketch[data-full="true"] .skbox {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+}
+
+/* the panels hold the bottom right corner, clear of the rows at the top */
+.sketch[data-full="true"] .skside {
+  top: auto;
+  right: 12px;
+  bottom: 12px;
+  max-height: 60%;
+}
+
+.sketch[data-full="true"] .skref img {
+  max-height: 260px;
+}
+
+/* A cut corner on anything above it would cut the whole screen view too. */
+:has(.sketch[data-full="true"]) {
+  clip-path: none;
+}
+
+/* the sheet: the page's width, one tall box, the drawing fitted inside. The
+   box is the same container the source canvas uses, given the height a tab of
+   its own can afford. */
+.skbox {
+  position: relative;
+  width: 100%;
+  height: min(70vh, 760px);
+  min-height: 360px;
+  overflow: hidden;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  touch-action: none;
+}
+
+.skbox canvas {
+  display: block;
+  cursor: none;
+}
+
+/* the eyedropper is a pointing tool, so it keeps a pointer rather than the
+   brush footprint */
+.skbox[data-pick="true"] canvas {
+  cursor: crosshair;
+}
+
+.skbox[data-pan="true"] canvas {
+  cursor: grab;
+}
+
+/* Ctrl, Cmd or Alt held: the click is going to lift a colour, so the pointer
+   says so. The hotspot is the pipette's tip, at the bottom left of the glyph,
+   and crosshair is the fallback where a URL cursor is refused. */
+.skbox[data-eye="true"] canvas,
+.skbox[data-eye="true"][data-pan="true"] canvas {
+  cursor:
+    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><path d="M2.5 17.5l0.8-3.4 7.6-7.6 2.6 2.6-7.6 7.6z" fill="%23fff" stroke="%23000" stroke-width="1.3" stroke-linejoin="round"/><path d="M12.4 2.9l4.7 4.7-2.4 2.4-4.7-4.7z" fill="%23fff" stroke="%23000" stroke-width="1.3" stroke-linejoin="round"/></svg>')
+      2 18,
+    crosshair;
+}
+
+/* ---------------------------------------------------------------------------
+   the colour swatch, and the picker under it
+
+   The swatch wears the chamfer at its smallest size, so the one square of pure
+   colour in the interface still belongs to the geometry. The panel is the size
+   list's panel: same surface, same edge, no shadow under it.
+   --------------------------------------------------------------------------- */
+.cpwrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.cpswatch {
+  width: var(--row);
+  height: var(--row);
+  padding: 0;
+  background: var(--swatch, #000);
+  /* a keyline strong enough that a near-black colour still reads as a chip of
+     colour rather than as an empty box */
+  border: 1px solid var(--quiet);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-sm)) 0,
+    100% var(--chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+.cpswatch:hover:not(:disabled),
+.cpswatch[aria-expanded="true"] {
+  border-color: var(--bone);
+}
+
+.cpick {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(330px, calc(100vw - 24px));
+  padding: 7px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+
+/* the bars, and what they add up to beside them */
+.cpmix {
+  display: grid;
+  grid-template-columns: 1fr 48px;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.cpbars {
+  display: grid;
+  gap: 5px;
+}
+
+.cppreview {
+  border: 1px solid var(--quiet);
+}
+
+.cpick .field {
+  display: grid;
+  grid-template-columns: 11px 1fr;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+}
+
+.cpick .label {
+  margin: 0;
+}
+
+.cpick .slider {
+  grid-template-columns: 1fr 48px;
+  gap: 5px;
+}
+
+.cpick .slider input[type="number"] {
+  padding: 0 5px;
+  font-size: 13px;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+/* the whole bar is the track, in the colours it picks from */
+.cpick .slider input[type="range"] {
+  background: linear-gradient(to right, var(--stops));
+  border: 1px solid var(--edge);
+}
+
+.cpick .slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 100%;
+  background: none;
+}
+
+.cpick .slider input[type="range"]::-moz-range-track {
+  height: 100%;
+  background: none;
+}
+
+/* bone with an ink keyline, so the mark reads on every colour under it */
+.cpick .slider input[type="range"]::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: 8px;
+  height: 100%;
+  margin-top: 0;
+  border: 1px solid var(--ink);
+  clip-path: none;
+}
+
+.cpick .slider input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 8px;
+  height: 100%;
+  border: 1px solid var(--ink);
+  clip-path: none;
+}
+
+.cphex input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  font-size: 13px;
+}
+
+.cprecent {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  margin-top: 7px;
+}
+
+.cprecent button {
+  height: 17px;
+  padding: 0;
+  border: 1px solid var(--edge);
+}
+
+.cprecent button:hover,
+.cprecent button[aria-pressed="true"] {
+  border-color: var(--bone);
+}
+
+@media (max-width: 1100px) {
+  /* Stacked narrow, the knobs take a row of their own rather than squeezing
+     three sliders into a stub each. */
+  .skknobs {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .skbox {
+    height: 52vh;
+    min-height: 260px;
+  }
+
+  .skknobs {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Tagger — nothing new to look at, only the four shapes the existing classes
+   have no name for: a shorter picture box than PNG Info's, a row of checkboxes
+   that belong together, a long list held to a height, and the tag/score table.
+   --------------------------------------------------------------------------- */
+
+/* Shorter than PNG Info's: the picture shares this panel with the .txt it
+   produced and the scores behind it, and all three have to be on screen. */
+.srcbox.tagstill {
+  height: 220px;
+}
+
+/* The panel's own standing-in-for-content line, at the size of a hint rather
+   than the padded note the card grids use. */
+.panel > .empty {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--dim);
+  line-height: 1.45;
+}
+
+/* A note under the control it is about: the model's refusal, the download
+   warning, the file being worked on. */
+.tagnote {
+  margin-top: 5px;
+  font-size: 12.5px;
+}
+
+.tagnote[data-bad="true"] {
+  color: var(--alert);
+}
+
+/* Switches that read as one setting sit on one line rather than taking three
+   rows of their own. */
+.taginline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+/* The tick box between two rows of fields needs air the fields do not give. */
+.resizefill {
+  margin: 8px 0 12px;
+}
+
+/* The caption model's instruction list is long and every entry is a sentence:
+   held to a height, it scrolls instead of pushing the rest of the form off. */
+.taglong {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 170px;
+  overflow: auto;
+  padding: 9px 11px;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+}
+
+.taglong .check {
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.taglong .check input {
+  margin-top: 1px;
+}
+
+/* the one or two actions a block has, on the row under its fields */
+.tagrun {
+  margin-top: 12px;
+}
+
+/* tag and score, one row each: a table of numbers, not a field of chips */
+.tagscores {
+  max-height: 210px;
+  overflow: auto;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  padding: 6px 0;
+  font-size: 12.5px;
+}
+
+.tagscore {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 11px;
+}
+
+.tagscore .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tagscore .num {
+  flex: none;
+  color: var(--dim);
+}
+
+/* what a scan found, and what a finished run reported */
+.tagscan {
+  margin-top: 11px;
+  font-size: 13px;
+}
+
+.tagerrors {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--alert);
+  line-height: 1.5;
+}
+
+/* Resize: the sizes a run would produce, under the sentence that counts them.
+   Its preset row carries two more words than the Tagger's, so it may wrap. */
+.resizesizes {
+  margin-top: 9px;
+}
+
+.resizepresets {
+  flex-wrap: wrap;
+}
+
+/* the bar belongs to the block it is inside, so its margin is above it */
+.progress.tagprogress {
+  margin: 13px 0 0;
+}
+
+/* Dataset: the folder as a grid of pictures, and one picture beside its file.
+   The grid is held to a height so the editor under it stays on screen. */
+.dataload {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.databar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.databar .count,
+.dataedit .count {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* every tag in the folder: rows in columns, the count and the cross at the end */
+.alltags {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 0 12px;
+  max-height: 340px;
+  margin-top: 8px;
+  padding: 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  font-size: 12.5px;
+}
+
+.alltag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--bone);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.alltag .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alltag .num {
+  flex: none;
+  color: var(--dim);
+}
+
+.alltag svg {
+  flex: none;
+  color: var(--alert);
+  visibility: hidden;
+}
+
+.alltag:hover:not(:disabled),
+.alltag:focus-visible {
+  background: var(--panel-hi);
+}
+
+.alltag:hover:not(:disabled) svg,
+.alltag:focus-visible svg {
+  visibility: visible;
+}
+
+.alltag:disabled {
+  cursor: default;
+}
+
+@media (hover: none) {
+  .alltag svg {
+    visibility: visible;
+  }
+}
+
+.tagundo {
+  display: block;
+  max-width: 100%;
+  margin-top: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.datagrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 4px;
+  max-height: 312px;
+  margin-top: 8px;
+  padding: 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+}
+
+.datatile {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.datatile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.datatile:hover {
+  border-color: var(--edge-hi);
+}
+
+.datatile[aria-current="true"] {
+  border-color: var(--bone);
+}
+
+/* an image with no tag file reads as unfinished: dimmed, and it says so */
+.datatile[data-untagged="true"] img {
+  opacity: 0.5;
+}
+
+.datatile .none {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 2px 4px;
+  background: var(--ink);
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.datamore {
+  grid-column: 1 / -1;
+}
+
+.dataedit {
+  display: grid;
+  grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.dataedit .shot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 260px;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+}
+
+.dataedit .shot img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.dataedit .side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dataedit .name {
+  font-size: 12.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dataedit textarea {
+  flex: 1;
+  min-height: 120px;
+  resize: vertical;
+}
+
+.dataedit .outbar {
+  margin-top: 0;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dataedit .count {
+  margin-left: auto;
+}
+
+.bulkopts {
+  margin-top: 10px;
+}
+
+/* what an edit would do to a file: its name, the line as it is, the line after */
+.bulksamples {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.bulksamples li {
+  display: grid;
+  gap: 1px;
+}
+
+.bulksamples .file,
+.bulksamples .was {
+  color: var(--dim);
+}
+
+@media (max-width: 720px) {
+  .dataedit {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   image browser — a windowed grid, and the detail laid over it
+   --------------------------------------------------------------------------- */
+
+/* a button that belongs to a row of text rather than to a form */
+.btn.small {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  flex: none;
+}
+
+.hint[data-bad="true"] {
+  color: var(--alert);
+}
+
+/* one indexed folder per line: path, count, and the two things you can do */
+.browserroots {
+  font-size: 12.5px;
+}
+
+.browserroot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.browserroot .path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browserroot .count {
+  flex: none;
+  color: var(--dim);
+}
+
+.browserroot .state {
+  flex: none;
+  color: var(--quiet);
+}
+
+.browserroot .state.bad,
+.browserroot[data-bad="true"] .path {
+  color: var(--alert);
+}
+
+.browseradd {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.browseradd input {
+  flex: 1;
+  min-width: 0;
+}
+
+.browserstatus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+/* the grid panel keeps the output panel's chamfer, so it reads as the same
+   object as every other tab's right column. The detail pane is absolute inside
+   it, so opening one takes no width from the thumbnails. */
+.output.browser {
+  position: relative;
+}
+
+.browserbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-bottom: 8px;
+}
+
+.browserbar .tally {
+  margin: 0 auto 0 0;
+  white-space: nowrap;
+}
+
+/* the filters take what the line has and give it back when it is short */
+.browserbar select {
+  flex: 1 1 96px;
+  width: auto;
+  min-width: 88px;
+  max-width: 170px;
+}
+
+.browserbar .sizes {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.browserbar .sizes .btn {
+  min-width: 34px;
+  padding: 0 9px;
+}
+
+/* every tag the index has read: a name and a count per row, in a box that
+   scrolls on its own so a long list never pushes the folders off the page */
+.browsertags {
+  margin-top: 6px;
+  max-height: calc(100vh - 430px);
+  min-height: 120px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  padding: 3px;
+}
+
+.browsertags button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 7px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--dim);
+}
+
+.browsertags button:hover {
+  color: var(--bone);
+  background: var(--panel);
+}
+
+.browsertags button[aria-pressed="true"] {
+  color: var(--bone);
+  font-weight: 600;
+  background: var(--panel-lift);
+}
+
+.browsertags .tagname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browsertags .count {
+  margin-left: auto;
+  color: var(--quiet);
+  font-weight: 400;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.browsertags .hint {
+  margin: 0;
+  padding: 4px 7px;
+}
+
+/* the right-click list on a tile: the same plain rows, at the pointer */
+.ctxmenu {
+  position: fixed;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--panel-hi);
+  border: 1px solid var(--edge-hi);
+}
+
+.ctxmenu button {
+  padding: 6px 10px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--dim);
+}
+
+.ctxmenu button:hover,
+.ctxmenu button:focus-visible {
+  color: var(--bone);
+  background: var(--panel-lift);
+}
+
+.browsergrid {
+  height: calc(100vh - 210px);
+  min-height: 320px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+.browserrows {
+  display: grid;
+  justify-content: start;
+}
+
+.browsertile {
+  aspect-ratio: 1;
+  padding: 0;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.browsertile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.browsertile .noimg {
+  display: block;
+  padding: 6px;
+  font-size: 11px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.browsertile:hover {
+  border-color: var(--edge-hi);
+}
+
+.browsertile[aria-current="true"] {
+  border-color: var(--bone);
+}
+
+/* stops short of the panel's cut corner, so no button is sliced by it */
+.browserdetail {
+  position: absolute;
+  inset: 0 0 var(--chamfer-lg) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--edge-hi);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.browserdetail .head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.browserdetail .head .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.browserdetail .head .src {
+  flex: none;
+  font-size: 12px;
+  color: var(--quiet);
+}
+
+.browserdetail .shot {
+  flex: 1;
+  min-height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  overflow: hidden;
+}
+
+.browserdetail .shot img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+  cursor: zoom-in;
+}
+
+.browserdetail .meta {
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+.browserdetail .meta .line {
+  font-size: 12px;
+  color: var(--quiet);
+  word-break: break-all;
+}
+
+.browserdetail .meta .prompt {
+  margin: 5px 0 0;
+  line-height: 1.5;
+  max-height: 84px;
+  overflow: auto;
+  scrollbar-width: thin;
+  word-break: break-word;
+}
+
+.browserdetail .meta .prompt.neg {
+  color: var(--quiet);
+}
+
+.browserdetail .meta .prompt .label {
+  margin-right: 6px;
+}
+
+.browserdetail .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 1100px) {
+  .browsergrid {
+    height: 420px;
+  }
+}
+
+/* Validation keeps setup at one control column and lets results take the width. */
+.validation-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.validation-layout > *, .validation-results { min-width: 0; }
+.validation-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.validation-tools > input { flex: 1; min-width: 100px; }
+.validation-run { display: flex; flex-direction: column; gap: 10px; }
+.validation-run .field { margin: 0; }
+.validation-pickers, .validation-drafts { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.validation-pickers:disabled { opacity: 0.6; }
+.validation-draft { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--edge); padding-top: 6px; }
+.validation-draft textarea { width: 100%; resize: vertical; }
+.validation-list { display: flex; flex-direction: column; gap: 5px; max-height: 200px; overflow: auto; }
+.validation-file { display: grid; gap: 2px; border-bottom: 1px solid var(--edge); padding: 3px 0; }
+.validation-file .hint { padding-left: 22px; }
+.validation-seeds { overflow-wrap: anywhere; margin: 0; }
+.validation-run-error { color: var(--alert); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.validation-enum summary { cursor: pointer; overflow-wrap: anywhere; color: var(--bone); }
+.validation-enum .validation-tools { margin: 6px 0; }
+/* the results stay in view while the run panel beside them scrolls */
+.validation-results { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 8px; }
+/* sticky makes a stacking context, which would hold a full view opened in here
+   under the prompt boxes: while one is open the section takes its level */
+.validation-results:has(> .scrim) { z-index: 40; }
+.validation-results p, .validation-spread { margin: 0; }
+.validation-heat { display: flex; gap: 6px; align-items: center; margin-left: auto; color: var(--dim); }
+.validation-heat select { width: auto; }
+.validation-overlay-control { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.validation-overlay-control input { width: 100px; }
+.validation-grid-image { padding: 0; border: 1px solid var(--edge); background: var(--ink); width: 100%; cursor: zoom-in; }
+.validation-grid-image img { display: block; max-width: 100%; max-height: 380px; margin: auto; object-fit: contain; }
+.validation-live { max-width: 100%; max-height: 240px; object-fit: contain; align-self: start; }
+.validation-cell-scroll { overflow: auto; max-height: calc(100vh - 120px); position: relative; overscroll-behavior: contain; border: 1px solid var(--edge); container-type: inline-size; }
+.validation-cell-scroll[data-panning="true"], .validation-cell-scroll[data-panning="true"] * { cursor: grabbing; user-select: none; }
+.validation-cells { display: grid; gap: 0; align-items: stretch; position: relative; }
+.validation-cell-row { display: contents; }
+.validation-batch { display: grid; grid-column: 1 / -1; }
+.validation-axis { color: var(--dim); font-size: 12px; text-align: center; overflow: hidden; overflow-wrap: anywhere; padding: 3px; background: var(--panel); border-right: 1px solid var(--edge); border-bottom: 1px solid var(--edge); box-sizing: border-box; }
+.validation-column, .validation-corner { position: sticky; top: 0; z-index: 3; height: 44px; }
+.validation-column { display: flex; align-items: center; justify-content: space-between; gap: 3px; overflow: hidden; }
+.validation-column > span { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 18px; max-height: 36px; word-break: break-all; overflow-wrap: anywhere; }
+.validation-column strong { color: var(--bone); white-space: nowrap; }
+.validation-column .icon-btn { flex-shrink: 0; }
+.validation-column[data-crossed="true"] { color: var(--alert); text-decoration: line-through; }
+.validation-corner { left: 0; z-index: 4; }
+.validation-seed { position: sticky; left: 0; z-index: 2; display: flex; align-items: center; justify-content: center; }
+.validation-batch-head { grid-column: 1 / -1; min-width: 100cqw; height: 28px; line-height: 27px; box-sizing: border-box; border-bottom: 1px solid var(--edge); background: var(--panel-hi); color: var(--bone); font-size: 12px; }
+.validation-batch-line { position: sticky; left: 0; display: flex; align-items: center; gap: 6px; width: 100cqw; box-sizing: border-box; white-space: nowrap; overflow: hidden; padding: 0 6px; }
+.validation-batch-line > span { flex-shrink: 0; }
+.validation-batch-line > .validation-batch-prompt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.validation-batch-line > .validation-batch-error { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--alert); }
+.validation-batch-line .icon-btn { flex-shrink: 0; }
+.validation-cell, .validation-overlay { position: relative; padding: 0; background: var(--ink); }
+.validation-cell { min-width: 0; min-height: 0; box-sizing: border-box; border-right: 1px solid var(--edge); border-bottom: 1px solid var(--edge); overflow: hidden; }
+.validation-cell[data-selected="true"] { outline: 2px solid var(--work); outline-offset: -2px; z-index: 1; }
+.validation-cell-pick { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: var(--ink); cursor: pointer; }
+.validation-cell img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.validation-cell[data-crossed="true"] img { opacity: 0.3; }
+.validation-cell[data-crossed="true"]::after { content: ""; position: absolute; inset: 0; background: var(--alert); pointer-events: none; clip-path: polygon(0 100%, 0 calc(100% - 2px), calc(100% - 2px) 0, 100% 0, 100% 2px, 2px 100%); }
+.validation-cross { position: absolute; top: 2px; right: 2px; visibility: hidden; background: var(--panel); z-index: 1; }
+.validation-cell:hover .validation-cross, .validation-cell:focus-within .validation-cross, .validation-cell[data-crossed="true"] .validation-cross { visibility: visible; }
+.validation-cell .heat-overlay, .validation-overlay .heat-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: var(--validation-overlay, 0.7); pointer-events: none; }
+.validation-spread { max-width: 768px; }
+.validation-overlay > img:first-child { display: block; width: 100%; opacity: 0.3; }
+.validation-missing { display: flex; align-items: center; justify-content: center; color: var(--quiet); text-align: center; font-size: 11px; }
+.validation-progress { color: var(--dim); font-size: 12px; }
+.validation-progress [role="progressbar"] { height: 3px; background: var(--edge); margin-top: 5px; }
+.validation-progress [role="progressbar"] > span { display: block; height: 100%; background: var(--work); }
+.compare-scrim { z-index: 150; background: var(--ink); }
+.compare-window { display: flex; flex-direction: column; gap: 8px; width: 100%; height: 100%; padding: 12px; }
+.compare-window .btn[aria-pressed="true"] { color: var(--work); border-color: var(--work); }
+.compare-close { margin-left: auto; }
+.compare-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--ink); touch-action: none; }
+.compare-stage > img, .compare-layer > img { display: block; position: absolute; width: 100%; height: 100%; object-fit: contain; transform-origin: center; user-select: none; pointer-events: none; }
+.compare-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.compare-divider { position: absolute; top: 0; bottom: 0; width: 12px; transform: translateX(-50%); cursor: col-resize; touch-action: none; }
+.compare-divider::after { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: var(--work); }
+.compare-divider[data-horizontal="true"] { left: 0; right: 0; bottom: auto; width: auto; height: 12px; transform: translateY(-50%); cursor: row-resize; }
+.compare-divider[data-horizontal="true"]::after { left: 0; right: 0; top: 5px; bottom: auto; height: 2px; width: auto; }
+@media (max-width: 850px) {
+  .validation-layout { grid-template-columns: minmax(0, 1fr); }
+  .validation-results { position: static; }
+  .validation-heat { margin-left: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* My tags: compact list editing alongside the original bulk text view. */
+.mytags-editor { display: grid; gap: 6px; font-size: 12px; }
+.mytags-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.mytags-toolbar strong { margin-right: auto; font-size: 14px; }
+.mytags-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; align-items: start; padding: 6px; background: var(--panel-hi); border: 1px solid var(--edge); clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%); }
+.mytags-add > .field { min-width: 0; margin: 0; }
+.mytags-add > .btn { justify-self: start; }
+.mytags-add > .mytags-alert { grid-column: 1 / -1; }
+.mytags-section { min-width: 0; border-top: 1px solid var(--edge); padding-top: 5px; }
+.mytags-section h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+.mytags-entry, .mytags-conversion { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 6px; align-items: center; padding: 2px 0; }
+.mytags-entry { grid-template-columns: minmax(0, 1fr) auto 48px; }
+.mytags-entry > span, .mytags-conversion > span { min-width: 0; overflow-wrap: anywhere; }
+.mytags-entry > button, .mytags-conversion > button { justify-self: end; }
+.mytags-editor .btn { height: 24px; padding: 4px 7px; font-size: 11px; }
+.mytags-builtin + .mytags-builtin { margin-top: 4px; border-top: 1px solid var(--edge); }
+.mytags-conflicts { margin-top: 3px; font-size: 11px; overflow-wrap: anywhere; }
+.mytags-dim { color: var(--dim); }
+.mytags-alert { color: var(--alert); }
+
+/* Dataset selection, output edits and the shared crop surface. */
+.dsedit-grid .datatile[aria-pressed="true"] { outline: 2px solid var(--work); outline-offset: -3px; }
+.dsedit-grid .datatile[aria-current="true"] { border: 2px solid var(--bone); }
+.dsedit-grid .datatile[aria-current="true"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 7px; height: 7px; background: var(--bone); pointer-events: none; }
+.dsedit-count { margin-top: 5px; color: var(--work); font-size: 12px; }
+.dsedit-bulk { display: grid; gap: 5px; margin: 6px 0; }
+.dsedit-tagrow { display: flex; align-items: center; gap: 5px; margin: 5px 0; }
+.dsedit-tagrow input { flex: 1; min-width: 0; }
+.dsedit-tagrow button { flex-shrink: 0; }
+.dsedit-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 6px; }
+.dsedit-files { display: grid; max-height: 230px; overflow-y: auto; gap: 2px; }
+.dsedit-file { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 7px; text-align: left; background: var(--panel-hi); border: 1px solid var(--edge); color: var(--bone); }
+.dsedit-file > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsedit-file > :last-child { flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--dim); }
+.dsedit-file[aria-pressed="true"], .dsedit-bucket[aria-pressed="true"] { border-color: var(--work); background: var(--panel-lift); }
+.dsedit-load { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 6px; margin-top: 6px; }
+.dsedit-load .field { margin: 0; }
+.dsedit-dialog { width: calc(100vw - 56px); height: calc(100dvh - 56px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; padding: 12px; background: var(--panel); border: 1px solid var(--edge-hi); color: var(--bone); clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); }
+.dsedit-dialoghead, .dsedit-dialogfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dsedit-dialoghead > .icon-btn { margin-left: auto; }
+.dsedit-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.dsedit-cropbody { display: grid; grid-template-columns: minmax(0, 1fr) 180px; min-height: 0; gap: 10px; }
+.dsedit-sidebar { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; min-height: 0; padding: 3px; background: var(--ink); }
+.dsedit-thumb { position: relative; flex-shrink: 0; padding: 3px; border: 2px solid var(--edge); background: var(--panel); color: var(--dim); text-align: left; }
+.dsedit-thumb img { display: block; width: 100%; height: 110px; object-fit: contain; }
+.dsedit-thumb > span { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsedit-thumb[aria-current="true"] { border-color: var(--work); color: var(--bone); }
+.dsedit-done { position: absolute; right: 5px; top: 5px; color: var(--work); background: var(--ink); padding: 2px; }
+.dsedit-bucket { display: grid; gap: 3px; padding: 7px; background: var(--panel-hi); color: var(--bone); border: 1px solid var(--edge); text-align: left; }
+.dsedit-bucket > :last-child { color: var(--dim); font-size: 11px; }
+.cropbox-root { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; min-width: 0; min-height: 0; height: 100%; }
+.cropbox-stage { position: relative; min-height: 120px; overflow: hidden; background: var(--ink); touch-action: none; user-select: none; cursor: grab; }
+.cropbox-stage:active { cursor: grabbing; }
+.cropbox-stage:focus-visible { outline: 1px solid var(--edge-hi); outline-offset: -1px; }
+.cropbox-image { position: absolute; max-width: none; max-height: none; pointer-events: none; }
+.cropbox-shade { position: absolute; inset: 0; pointer-events: none; fill: var(--ink); opacity: .72; }
+.cropbox-rect { position: absolute; border: 2px solid var(--work); box-sizing: border-box; cursor: move; }
+.cropbox-fixed { pointer-events: none; }
+.cropbox-handle { position: absolute; width: 10px; height: 10px; background: var(--work); border: 1px solid var(--ink); }
+.cropbox-handle[data-handle="nw"] { left: -5px; top: -5px; cursor: nwse-resize; }
+.cropbox-handle[data-handle="n"] { left: calc(50% - 5px); top: -5px; cursor: ns-resize; }
+.cropbox-handle[data-handle="ne"] { right: -5px; top: -5px; cursor: nesw-resize; }
+.cropbox-handle[data-handle="e"] { right: -5px; top: calc(50% - 5px); cursor: ew-resize; }
+.cropbox-handle[data-handle="se"] { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.cropbox-handle[data-handle="s"] { left: calc(50% - 5px); bottom: -5px; cursor: ns-resize; }
+.cropbox-handle[data-handle="sw"] { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.cropbox-handle[data-handle="w"] { left: -5px; top: calc(50% - 5px); cursor: ew-resize; }
+@media (max-width: 650px) {
+  .dsedit-dialog { width: calc(100vw - 20px); height: calc(100dvh - 56px); padding: 7px; }
+  .dsedit-cropbody { grid-template-columns: minmax(0, 1fr) 112px; gap: 5px; }
+  .dsedit-thumb img { height: 80px; }
+  .dsedit-dialoghead { gap: 6px; font-size: 12px; }
+  .dsedit-tagrow { flex-wrap: wrap; }
+}
+
+/* Image Edit: the Tagger grid with dimensions and set actions. */
+/* the folder box all three Tagger tabs work on, and what it found */
+.trainfolder { display: flex; flex: 0 1 640px; gap: 4px; align-items: center; min-width: 220px; margin: 0 0 4px auto; }
+.trainfolder input { flex: 1; min-width: 0; }
+.trainfolder input[aria-invalid="true"] { border-color: var(--alert); }
+.subtabs:has(> .trainfolder) { margin-bottom: 6px; }
+.trainfolder-note { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 14px; min-height: 18px; margin-bottom: 8px; color: var(--quiet); font-size: 12px; overflow-wrap: anywhere; }
+.trainfolder-note .found { color: var(--bone); }
+.trainfolder-note[data-bad="true"] { color: var(--alert); }
+
+.imgedit-root { min-width: 0; outline: none; }
+.imgedit-panel { clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); }
+.imgedit-head { flex-wrap: wrap; }
+.imgedit-zoom { display: flex; flex: 0 1 360px; gap: 10px; align-items: center; min-width: 240px; margin-left: auto; color: var(--dim); font-size: 13px; white-space: nowrap; }
+.imgedit-zoom .field { flex: 1; min-width: 0; }
+/* named beside the track: at small sizes the handle sits on a name inside it */
+.imgedit-zoom .sllabel { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.imgedit-folder { display: flex; grid-column: 1 / -1; gap: 10px; padding: 6px 2px 2px; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.imgedit-folder .mono { min-width: 0; overflow-wrap: anywhere; color: var(--bone); }
+.imgedit-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile, 110px)), 1fr)); max-height: min(60dvh, 640px); align-content: start; }
+.imgedit-tile { display: flex; flex-direction: column; aspect-ratio: auto; color: var(--bone); text-align: left; clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%); }
+.imgedit-tile img { height: auto; aspect-ratio: 1; flex-shrink: 0; }
+.imgedit-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imgedit-tile .imgedit-name, .imgedit-size { width: 100%; padding: 2px 5px; font-size: 11px; }
+.imgedit-size { color: var(--dim); padding-top: 0; }
+.imgedit-count { margin: 5px 0; color: var(--work); font-size: 12px; }
+.imgedit-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.imgedit-action { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; }
+.imgedit-action svg { flex-shrink: 0; }
+.imgedit-rotate { display: inline-flex; align-items: stretch; gap: 2px; }
+.imgedit-rotate input { width: 62px; }
+.imgedit-error { color: var(--alert); font-size: 12px; margin-top: 5px; overflow-wrap: anywhere; }
+.imgedit-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; flex: none; padding: 4px; background: var(--panel); border: 1px solid var(--edge-hi); clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%); }
+.imgedit-navigation { display: flex; flex: none; gap: 2px; align-items: center; color: var(--dim); font-size: 12px; }
+.imgedit-tools .imgedit-actions { flex: none; flex-wrap: nowrap; gap: 4px; }
+.imgedit-action.compact { padding: 0 7px; gap: 4px; font-size: 13px; }
+.imgedit-tools .hint { white-space: nowrap; }
+@media (max-width: 1280px) {
+  .imgedit-tools { max-width: 100%; }
+  .imgedit-tools, .imgedit-tools .imgedit-actions { flex-wrap: wrap; }
+  .imgedit-tools .imgedit-actions { flex: 1 1 0; min-width: 0; }
+}
+.imgedit-tools .imgedit-error { min-width: 0; margin-top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imgedit-cropdialog { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; width: calc(100vw - 40px); height: calc(100dvh - 40px); padding: 10px; background: var(--panel); color: var(--bone); border: 1px solid var(--edge-hi); clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); }
+.imgedit-crophead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.imgedit-crophead > .icon-btn { flex-shrink: 0; margin-left: auto; }
+.imgedit-cropstage { min-width: 0; min-height: 0; }
+.imgedit-cropfoot { display: grid; gap: 5px; }
+@media (max-width: 650px) {
+  .imgedit-cropdialog { width: calc(100vw - 16px); height: calc(100dvh - 32px); padding: 6px; }
+  .imgedit-actions .btn { font-size: 12px; }
+}
+
+/* Dataset tools: resolution totals and compact validation pickers. */
+.tagger-imageedit { grid-column: 1 / -1; min-width: 0; }
+.resize-resolution-summary { display: grid; gap: 2px; width: max-content; min-width: 150px; margin: 6px 0; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.resize-resolution-summary > div { display: flex; justify-content: space-between; gap: 18px; }
+.resize-resolution-total { border-top: 1px solid var(--edge); padding-top: 3px; color: var(--bone); }
+.batch-prompt-row { display: flex; align-items: end; gap: 4px; min-width: 0; }
+.batch-prompt-row > .field { flex: 1; min-width: 0; }
+.batch-prompt-actions, .batch-set-buttons { gap: 4px; flex-shrink: 0; }
+.batch-prompt-actions > .pmenu { left: auto; right: 0; }
+.batch-set-buttons { flex-wrap: wrap; }
+.batch-name-popover { width: 260px; }
+.prompt-pick { padding: 5px 0; border: 0; background: var(--panel-hi); text-align: left; cursor: pointer; }
+.prompt-pick:hover, .prompt-pick:focus-visible { background: var(--panel-lift); color: var(--work); }
+.folder-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.folder-row > input { flex: 1; min-width: 0; }

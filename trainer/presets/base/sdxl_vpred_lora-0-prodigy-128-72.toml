@@ -1,0 +1,72 @@
+mode = "sdxl_vpred_lora"
+name = "SDXL v-pred LoRA Prodigy 128-72"
+
+[values]
+# --- model ---
+no_half_vae = true
+v_parameterization = true
+# LunarTrain's v-pred modes default this on; this preset trains without it.
+zero_terminal_snr = false
+max_token_length = 225
+
+# --- dataset ---
+num_repeats = 1
+resolution = "1536,1536"
+batch_size = 3
+enable_bucket = true
+bucket_no_upscale = true
+bucket_reso_steps = 64
+min_bucket_reso = 512
+max_bucket_reso = 1536
+caption_extension = ".txt"
+shuffle_caption = true
+keep_tokens = 0
+caption_dropout_rate = 0.05
+
+# --- network ---
+network_dim = 128
+network_alpha = 72
+
+# --- optimizer ---
+optimizer_type = "Prodigy"
+learning_rate = 1.0
+unet_lr = 1.0
+text_encoder_lr = 1.0
+optimizer_args = "decouple=True weight_decay=0.01 d_coef=1 use_bias_correction=True betas=0.9,0.99"
+max_grad_norm = 1.0
+
+# --- schedule ---
+max_train_epochs = 31
+lr_scheduler = "constant"
+gradient_accumulation_steps = 1
+seed = 789456
+
+# --- loss and noise ---
+loss_type = "l2"
+min_snr_gamma = 5.0
+noise_offset = 0.0357
+prior_loss_weight = 1.0
+
+# --- memory and speed ---
+mixed_precision = "bf16"
+attention = "sdpa"
+gradient_checkpointing = true
+cache_latents = true
+cache_latents_to_disk = false
+cache_text_encoder_outputs = false
+cache_text_encoder_outputs_to_disk = false
+max_data_loader_n_workers = 1
+persistent_data_loader_workers = false
+
+# --- saving ---
+output_name = "sdxl_vpred_lora"
+save_model_as = "safetensors"
+save_precision = "bf16"
+save_every_n_epochs = 1
+
+# --- samples ---
+sample_every_n_epochs = 1
+sample_sampler = "euler_a"
+
+# --- logging ---
+log_with = "none"
